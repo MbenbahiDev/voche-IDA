@@ -37,6 +37,7 @@ export const DOCTORS = {
 };
 
 export const MODERATION = {
+  REPORT: `${API_BASE}/moderation/reports`,
   QUEUE: `${API_BASE}/moderation/queue`,
   DECIDE: (reportId: string) => `${API_BASE}/moderation/reports/${reportId}/decide`,
 };
@@ -96,7 +97,6 @@ export const COMMUNITY = {
   UNLIKE_REPLY: (communityId: string, replyId: string) => `${API_BASE}/community/${communityId}/replies/${replyId}/unlike`,
   DELETE_POST: (communityId: string, postId: string) => `${API_BASE}/community/${communityId}/posts/${postId}`,
   DELETE_REPLY: (communityId: string, replyId: string) => `${API_BASE}/community/${communityId}/replies/${replyId}`,
-  REPORT: (communityId: string) => `${API_BASE}/community/${communityId}/report`,
   ADMIN_REPORTS: `${API_BASE}/community/admin/reports`,
 };
 

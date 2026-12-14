@@ -1,7 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { communityService } from '../services/communityService';
-import type { CreatePostPayload, CreateReplyPayload, ReportPayload } from '../services/communityService';
+import { moderationService } from '../services/moderationService';
+import type { CreatePostPayload, CreateReplyPayload } from '../services/communityService';
 import { useErrorHandler } from './useErrorHandler';
 
 
@@ -262,12 +263,11 @@ export function useUnlikeReply(communityId: string, postId: string) {
 }
 
 // Report content
-export function useReportContent(communityId: string) {
+export function useReportContent() {
   const { handleError } = useErrorHandler();
 
   return useMutation({
-    mutationFn: (payload: ReportPayload) =>
-      communityService.reportContent(communityId, payload),
+    mutationFn: moderationService.report,
 
     onSuccess: () => {
       toast.success('Report sent', {

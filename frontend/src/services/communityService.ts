@@ -15,13 +15,6 @@ export interface CreateReplyPayload {
   parent_comment_id?: string;
 }
 
-export interface ReportPayload {
-  target_type: 'post' | 'comment' | 'user';
-  target_id: string;
-  reason: string;
-  description?: string;
-}
-
 
 export const communityService = {
   // Communities
@@ -111,13 +104,5 @@ export const communityService = {
 
   async deleteReply(communityId: string, replyId: string): Promise<void> {
     await apiClient.delete(COMMUNITY.DELETE_REPLY(communityId, replyId));
-  },
-
-  // Reports
-  async reportContent(
-    communityId: string,
-    payload: ReportPayload,
-  ): Promise<void> {
-    await apiClient.post(COMMUNITY.REPORT(communityId), payload);
   },
 };

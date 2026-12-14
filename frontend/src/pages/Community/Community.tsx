@@ -128,15 +128,15 @@ export default function Community() {
   const [isNewPostOpen, setIsNewPostOpen] = useState(false);
 
   // Reporting a post from the feed
-  const [reportTarget, setReportTarget] = useState<(ReportTarget & { communityId: string }) | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [reportedPosts, setReportedPosts] = useState<string[]>([]);
 
-  const openReport = (communityId: string, postId: string) => {
+  const openReport = (postId: string) => {
     if (!isAuthenticated) {
       openAuthModal("Sign in to your Voche account to report inappropriate content.");
       return;
     }
-    setReportTarget({ type: "post", id: postId, communityId });
+    setReportTarget({ type: "post", id: postId });
   };
 
   // New Post Form State
@@ -579,7 +579,7 @@ export default function Community() {
                               >
                                 <DropdownMenuItem
                                   className="cursor-pointer gap-2"
-                                  onSelect={() => openReport(post.community_id, post.post_id)}
+                                  onSelect={() => openReport(post.post_id)}
                                 >
                                   <Flag size={14} />
                                   Report post
@@ -691,7 +691,6 @@ export default function Community() {
       )}
 
       <ReportModal
-        communityId={reportTarget?.communityId ?? ""}
         target={reportTarget}
         onClose={() => setReportTarget(null)}
         onReported={(target) => setReportedPosts((prev) => [...prev, target.id])}

@@ -20,7 +20,7 @@ import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useReportContent } from '../../hooks/useCommunity';
-import type { ReportReason } from '../../types/db';
+import { REPORT_TARGET_NAMES, type ReportReason, type ReportTargetType } from '../../types/blocks';
 
 const REPORT_REASONS: { value: ReportReason; label: string }[] = [
   { value: 'misinformation', label: 'Medical misinformation' },
@@ -29,30 +29,30 @@ const REPORT_REASONS: { value: ReportReason; label: string }[] = [
   { value: 'spam', label: 'Spam or advertising' },
   { value: 'inappropriate_content', label: 'Inappropriate content' },
   { value: 'medical_advice', label: 'Unsafe medical advice' },
+  { value: 'side_effect', label: 'Side effect of a medicine or vaccine' },
   { value: 'other', label: 'Something else' },
 ];
 
 const MAX_DETAILS = 500;
 
 export interface ReportTarget {
-  type: 'post' | 'comment';
+  type: ReportTargetType;
   id: string;
 }
 
 interface ReportModalProps {
-  communityId: string;
   target: ReportTarget | null;
   onClose: () => void;
   onReported?: (target: ReportTarget) => void;
 }
 
 /**
- * Report a post or reply to the moderators.
+ * Report any content to the moderators. For a ready-made button, see blocks/ReportButton.
  */
-export function ReportModal({ communityId, target, onClose, onReported }: ReportModalProps) {
+export function ReportModal({ target, onClose, onReported }: ReportModalProps) {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const reportContent = useReportContent(communityId);
+  const reportContent = useReportContent();
   const [reason, setReason] = useState<ReportReason | ''>('');
   const [details, setDetails] = useState('');
 
@@ -79,7 +79,7 @@ export function ReportModal({ communityId, target, onClose, onReported }: Report
     }
   };
 
-  const thing = target?.type === 'comment' ? 'reply' : 'post';
+  const thing = target ? REPORT_TARGET_NAMES[target.type] : 'content';
 
   return (
     <Dialog open={target !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -91,7 +91,7 @@ export function ReportModal({ communityId, target, onClose, onReported }: Report
             Report this {thing}
           </DialogTitle>
           <DialogDescription className={!isDark ? 'text-zinc-500' : 'text-zinc-400'}>
-            Moderators will review it. The author won't know who reported it.
+            Moderators will review it. Nobody else will know you reported it.
           </DialogDescription>
         </DialogHeader>
 
