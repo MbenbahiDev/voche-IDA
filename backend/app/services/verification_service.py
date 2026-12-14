@@ -127,7 +127,7 @@ async def decide_licence(conn, verification_id: str, admin: Dict[str, Any], stat
     if status == "approved":
         message = {
             "title": "Your licence is verified",
-            "message": "An admin approved your licence. Your posts now show the Verified HCP badge, "
+            "message": "An admin approved your licence. Your posts now show the Verified health worker badge, "
                        "and you can share resources.",
             "link": "/hcpdashboard",
         }

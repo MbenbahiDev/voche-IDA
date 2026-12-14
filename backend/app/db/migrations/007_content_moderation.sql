@@ -21,12 +21,16 @@ ALTER TABLE comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
 -- 2. Reports: new reasons, statuses and targets (old values stay valid) -------
 ALTER TABLE content_reports DROP CONSTRAINT IF EXISTS check_target_type;
 ALTER TABLE content_reports ADD CONSTRAINT check_target_type
-    CHECK (target_type IN ('post', 'comment', 'user', 'resource'));
+    CHECK (target_type IN (
+        'post', 'comment', 'resource', 'user', 'organisation', 'trial', 'treatment', 'guide',
+        'output', 'story', 'experience_review', 'question', 'answer', 'event', 'course',
+        'funding_call', 'request', 'message', 'group'
+    ));
 
 ALTER TABLE content_reports DROP CONSTRAINT IF EXISTS check_report_reason;
 ALTER TABLE content_reports ADD CONSTRAINT check_report_reason
     CHECK (reason IN ('misinformation', 'harassment', 'spam', 'medical_advice', 'other',
-                      'self_harm', 'inappropriate_content'));
+                      'self_harm', 'inappropriate_content', 'side_effect'));
 
 ALTER TABLE content_reports DROP CONSTRAINT IF EXISTS check_report_status;
 ALTER TABLE content_reports ADD CONSTRAINT check_report_status
@@ -57,9 +61,14 @@ CREATE TABLE IF NOT EXISTS moderation_actions (
     created_at TIMESTAMPTZ DEFAULT NOW(),
     CONSTRAINT check_moderation_action_type CHECK (action_type IN (
         'approve_content', 'hide_content', 'delete_content',
-        'warn_user', 'suspend_user', 'ban_user'
+        'warn_user', 'suspend_user', 'ban_user', 'resolve_report'
     ))
 );
+ALTER TABLE moderation_actions DROP CONSTRAINT IF EXISTS check_moderation_action_type;
+ALTER TABLE moderation_actions ADD CONSTRAINT check_moderation_action_type CHECK (action_type IN (
+    'approve_content', 'hide_content', 'delete_content',
+    'warn_user', 'suspend_user', 'ban_user', 'resolve_report'
+));
 
 -- 4. Indexes for the moderation queue and an author's history ---------------
 CREATE INDEX IF NOT EXISTS idx_content_reports_status_created ON content_reports(status, created_at DESC);

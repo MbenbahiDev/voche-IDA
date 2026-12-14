@@ -34,12 +34,13 @@ class ReportReason(str, Enum):
     harassment = "harassment"
     spam = "spam"
     medical_advice = "medical_advice"
+    side_effect = "side_effect"          # of a medicine, vaccine or device
     self_harm = "self_harm"
     inappropriate_content = "inappropriate_content"
     other = "other"
 
 
-class ReportTargetType(str, Enum):
+class CommunityReportTarget(str, Enum):
     post = "post"
     comment = "comment"
 
@@ -190,7 +191,7 @@ class EditCommentRequest(BaseModel):
 
 
 class ReportContentRequest(BaseModel):
-    target_type: ReportTargetType
+    target_type: CommunityReportTarget
     target_id: UUID
     reason: ReportReason
     description: Optional[str] = None
