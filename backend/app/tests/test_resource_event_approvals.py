@@ -39,7 +39,7 @@ async def join_organization(user: dict, status: str = "approved") -> str:
         org_id = await conn.fetchval(
             """
             INSERT INTO organizations (org_name, org_type, country, contact_email, membership_status)
-            VALUES ($1, 'advocacy_group', 'USA', 'org@example.com', 'verified') RETURNING org_id
+            VALUES ($1, 'patient_group', 'USA', 'org@example.com', 'verified') RETURNING org_id
             """,
             f"Org {uuid.uuid4().hex[:8]}",
         )

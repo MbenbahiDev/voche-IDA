@@ -49,6 +49,7 @@ import { PrivacySettings } from '../../components/profile/PrivacySettings';
 import { DangerZone } from '../../components/profile/DangerZone';
 import { NotificationSettings } from '../../components/profile/NotificationSettings';
 import { LicenceVerification } from '../../components/profile/LicenceVerification';
+import { OrganisationVerification } from '../../components/profile/OrganisationVerification';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useAvatarUpload } from '../../hooks/useAvatarUpload';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
@@ -404,6 +405,8 @@ export default function HCPDashboard() {
                 </p>
                 <LicenceVerification />
               </Card>
+
+              <OrganisationVerification />
 
               <Card className="p-6 border-border/60 shadow-sm">
                 <h3 className="text-lg font-bold mb-4">Submit Clinical Feedback</h3>

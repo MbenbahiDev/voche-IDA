@@ -54,3 +54,66 @@ UPDATE surveys SET target_audience = (
     FROM jsonb_array_elements_text(target_audience) AS value
 )
 WHERE target_audience ?| ARRAY['hcp', 'org_member'];
+
+-- 5. One verifications table for health workers, organisations and company reps -
+-- doctor_verifications becomes verifications: every existing licence is kept as a health_worker row.
+ALTER TABLE IF EXISTS doctor_verifications RENAME TO verifications;
+DO $$
+DECLARE c RECORD;
+BEGIN
+    FOR c IN SELECT conname FROM pg_constraint
+             WHERE conrelid = 'verifications'::regclass AND conname LIKE 'doctor_verifications%' LOOP
+        EXECUTE format('ALTER TABLE verifications RENAME CONSTRAINT %I TO %I',
+                       c.conname, replace(c.conname, 'doctor_verifications', 'verifications'));
+    END LOOP;
+END $$;
+ALTER INDEX IF EXISTS idx_doctor_verify_user_id RENAME TO idx_verifications_user_id;
+ALTER INDEX IF EXISTS idx_doctor_verify_status RENAME TO idx_verifications_status;
+ALTER INDEX IF EXISTS idx_doctor_verify_created_at RENAME TO idx_verifications_created_at;
+
+ALTER TABLE verifications ADD COLUMN IF NOT EXISTS target_type VARCHAR(20) NOT NULL DEFAULT 'health_worker';
+ALTER TABLE verifications ADD COLUMN IF NOT EXISTS organisation_id UUID REFERENCES organizations(org_id) ON DELETE CASCADE;
+ALTER TABLE verifications ADD COLUMN IF NOT EXISTS issuing_authority VARCHAR(255);
+ALTER TABLE verifications ADD COLUMN IF NOT EXISTS role_title VARCHAR(150);
+ALTER TABLE verifications ADD COLUMN IF NOT EXISTS conflicts_of_interest TEXT;
+ALTER TABLE verifications ADD COLUMN IF NOT EXISTS review_notes TEXT;
+-- Only health workers have these
+ALTER TABLE verifications ALTER COLUMN institution DROP NOT NULL;
+ALTER TABLE verifications ALTER COLUMN country DROP NOT NULL;
+ALTER TABLE verifications ALTER COLUMN specialization DROP NOT NULL;
+
+ALTER TABLE verifications DROP CONSTRAINT IF EXISTS check_verification_status;
+ALTER TABLE verifications ADD CONSTRAINT check_verification_status
+    CHECK (status IN ('pending', 'approved', 'rejected', 'revoked'));
+ALTER TABLE verifications DROP CONSTRAINT IF EXISTS check_verification_target;
+ALTER TABLE verifications ADD CONSTRAINT check_verification_target CHECK (
+    target_type = 'health_worker'
+    OR (target_type IN ('organisation', 'corporate_rep') AND organisation_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_verifications_status_target ON verifications(status, target_type);
+CREATE INDEX IF NOT EXISTS idx_verifications_organisation ON verifications(organisation_id);
+
+-- 6. Organisations: verification, conflicts of interest, IDA membership, types ----
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS verification_status VARCHAR(20) NOT NULL DEFAULT 'unverified';
+ALTER TABLE organizations DROP CONSTRAINT IF EXISTS check_org_verification_status;
+ALTER TABLE organizations ADD CONSTRAINT check_org_verification_status
+    CHECK (verification_status IN ('unverified', 'pending', 'verified', 'rejected'));
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS conflicts_of_interest TEXT;
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS is_ida_member BOOLEAN NOT NULL DEFAULT FALSE;
+-- Organisations the team had already marked as verified
+UPDATE organizations SET verification_status = 'verified'
+WHERE membership_status = 'verified' AND verification_status = 'unverified';
+
+-- New types from the database design. hospital and research_institution stay, so nothing is lost.
+ALTER TABLE organizations DROP CONSTRAINT IF EXISTS check_org_type;
+UPDATE organizations SET org_type = CASE org_type
+        WHEN 'pharma' THEN 'corporate'
+        WHEN 'advocacy_group' THEN 'patient_group'
+        ELSE org_type
+    END
+WHERE org_type IN ('pharma', 'advocacy_group');
+ALTER TABLE organizations ADD CONSTRAINT check_org_type CHECK (org_type IN (
+    'hospital', 'research_institution', 'member_research', 'corporate', 'patient_group',
+    'coalition', 'ngo', 'other'
+));
+CREATE INDEX IF NOT EXISTS idx_organizations_verification_status ON organizations(verification_status);

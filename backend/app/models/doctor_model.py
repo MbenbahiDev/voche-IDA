@@ -6,7 +6,7 @@ class DoctorModel(DBModel):
     async def create_verification(self, user_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
         async with self.conn.transaction():
             query = """
-                INSERT INTO doctor_verifications (
+                INSERT INTO verifications (
                     user_id, license_number, institution, country, specialization,
                     document_url, issuing_region, expiration_date,
                     status, created_at
@@ -38,12 +38,15 @@ class DoctorModel(DBModel):
             return dict(row)
 
     async def get_verification(self, verification_id: str) -> Optional[Dict[str, Any]]:
-        query = "SELECT * FROM doctor_verifications WHERE verification_id = $1"
+        query = "SELECT * FROM verifications WHERE verification_id = $1"
         row = await self.conn.fetchrow(query, verification_id)
         return dict(row) if row else None
 
     async def get_verification_by_user(self, user_id: str) -> Optional[Dict[str, Any]]:
-        query = "SELECT * FROM doctor_verifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1"
+        query = (
+            "SELECT * FROM verifications WHERE user_id = $1 AND target_type = 'health_worker' "
+            "ORDER BY created_at DESC LIMIT 1"
+        )
         row = await self.conn.fetchrow(query, user_id)
         return dict(row) if row else None
 
@@ -57,10 +60,10 @@ class DoctorModel(DBModel):
         set_clause = ", ".join(f"{name} = ${i + 2}" for i, name in enumerate(fields))
         row = await self.conn.fetchrow(
             f"""
-            UPDATE doctor_verifications SET {set_clause}
+            UPDATE verifications SET {set_clause}
             WHERE verification_id = (
-                SELECT verification_id FROM doctor_verifications
-                WHERE user_id = $1 AND status = 'pending'
+                SELECT verification_id FROM verifications
+                WHERE user_id = $1 AND status = 'pending' AND target_type = 'health_worker'
                 ORDER BY created_at DESC LIMIT 1
             )
             RETURNING *
@@ -74,8 +77,8 @@ class DoctorModel(DBModel):
         async with self.conn.transaction():
             row = await self.conn.fetchrow(
                 """
-                DELETE FROM doctor_verifications
-                WHERE user_id = $1 AND status = 'pending'
+                DELETE FROM verifications
+                WHERE user_id = $1 AND status = 'pending' AND target_type = 'health_worker'
                 RETURNING *
                 """,
                 user_id,
@@ -95,9 +98,9 @@ class DoctorModel(DBModel):
     async def get_pending_verifications(self) -> List[Dict[str, Any]]:
         query = """
             SELECT v.*, u.email, u.display_name 
-            FROM doctor_verifications v
+            FROM verifications v
             JOIN users u ON v.user_id = u.id
-            WHERE v.status = 'pending'
+            WHERE v.status = 'pending' AND v.target_type = 'health_worker'
             ORDER BY v.created_at ASC
         """
         rows = await self.conn.fetch(query)
@@ -106,7 +109,7 @@ class DoctorModel(DBModel):
     async def review_verification(self, verification_id: str, admin_id: str, status: str, reason: Optional[str] = None) -> Optional[Dict[str, Any]]:
         async with self.conn.transaction():
             query = """
-                UPDATE doctor_verifications
+                UPDATE verifications
                 SET status = $1, reviewed_by = $2, reviewed_at = NOW(), rejection_reason = $3
                 WHERE verification_id = $4
                 RETURNING *

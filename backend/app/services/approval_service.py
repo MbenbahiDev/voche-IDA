@@ -236,10 +236,10 @@ async def tell_admins_event_suggested(conn, event: Dict[str, Any]) -> None:
     })
 
 
-async def tell_admins(conn, notif_type: NotificationType, message: Dict[str, Any]) -> None:
-    """Notify every admin. A failure is logged and never fails the submission."""
+async def tell_admins(conn, notif_type: NotificationType, message: Dict[str, Any], include_security: bool = False) -> None:
+    """Notify every admin (and Security staff, if asked). A failure is logged and never fails the submission."""
     try:
-        await NotificationService(conn).notify_admins(notif_type, message)
+        await NotificationService(conn).notify_admins(notif_type, message, include_security=include_security)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Could not notify admins: {e}")
 

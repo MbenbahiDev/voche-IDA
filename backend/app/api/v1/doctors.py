@@ -1,7 +1,7 @@
 from datetime import date
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Depends, File, Form, Response, UploadFile, status
-from app.core.roles import is_admin
+from app.core.roles import is_security
 from typing import List, Optional
 from app.api.dependencies.connections import get_connection
 
@@ -65,11 +65,11 @@ async def get_verification_document(
     current_user: dict = Depends(auth_middleware),
     conn=Depends(get_connection)
 ):
-    """Open a licence document. Only admins and the doctor who uploaded it can see it."""
+    """Open a licence document. Only Security, admins and the doctor who uploaded it can see it."""
     verification = await DoctorModel(conn).get_verification(str(verification_id))
     if not verification or not verification.get("document_url"):
         raise HTTPException(status_code=404, detail="Document not found")
-    if not is_admin(current_user) and verification["user_id"] != current_user["id"]:
+    if not is_security(current_user) and verification["user_id"] != current_user["id"]:
         raise HTTPException(status_code=403, detail="You do not have access to this document")
 
     key = verification["document_url"]
@@ -99,8 +99,8 @@ async def list_pending_verifications(
     current_user: dict = Depends(auth_middleware),
     conn=Depends(get_connection)
 ):
-    if not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    if not is_security(current_user):
+        raise HTTPException(status_code=403, detail="Security access required")
         
     model = DoctorModel(conn)
     result = await model.get_pending_verifications()
@@ -114,10 +114,10 @@ async def review_verification(
     current_user: dict = Depends(auth_middleware),
     conn=Depends(get_connection)
 ):
-    """Approve or reject a pending licence (admins). Rejecting needs a reason.
+    """Approve or reject a pending licence (Security and admins). Rejecting needs a reason.
     The doctor gets a notification and an email, and the decision is audit-logged."""
-    if not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    if not is_security(current_user):
+        raise HTTPException(status_code=403, detail="Security access required")
 
     return await decide_licence(
         conn, str(verification_id), current_user, review.status.value, review.rejection_reason

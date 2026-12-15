@@ -133,12 +133,12 @@ async def seed_db(conn):
 
     # The demo doctor's license, already approved by the admin, so Doctor Tools shows it as verified
     await conn.execute("""
-        INSERT INTO doctor_verifications (
+        INSERT INTO verifications (
             user_id, license_number, institution, country, specialization,
             status, reviewed_by, reviewed_at
         )
         SELECT $1::uuid, 'MD554433', 'General Hospital', 'USA', 'Oncology', 'approved', $2::uuid, NOW()
-        WHERE NOT EXISTS (SELECT 1 FROM doctor_verifications WHERE user_id = $1::uuid)
+        WHERE NOT EXISTS (SELECT 1 FROM verifications WHERE user_id = $1::uuid)
     """, user_ids["hcp"], user_ids["admin"])
 
     logger.info("✅ Users seeded.")
@@ -497,8 +497,8 @@ async def seed_db(conn):
 
     orgs_data = [
         {"name": "VocheResearch Institute", "type": "research_institution", "country": "USA", "description": "Leading research center for oncology.", "website": "https://voche-research.org", "email": "contact@voche-research.org", "membership_status": "verified"},
-        {"name": "Global Health Pharma", "type": "pharma", "country": "UK", "description": "Global pharmaceutical company.", "website": "https://globalhealth.com", "email": "info@globalhealth.com", "membership_status": "partner"},
-        {"name": "National Cancer Foundation", "type": "advocacy_group", "country": "Canada", "description": "Advocating for patient rights.", "website": "https://ncf.ca", "email": "advocacy@ncf.ca", "membership_status": "affiliated"},
+        {"name": "Global Health Pharma", "type": "corporate", "country": "UK", "description": "Global pharmaceutical company.", "website": "https://globalhealth.com", "email": "info@globalhealth.com", "membership_status": "partner"},
+        {"name": "National Cancer Foundation", "type": "patient_group", "country": "Canada", "description": "Advocating for patient rights.", "website": "https://ncf.ca", "email": "advocacy@ncf.ca", "membership_status": "affiliated"},
         {"name": "Advanced Oncology Clinics", "type": "hospital", "country": "Germany", "description": "Top tier oncology hospital.", "website": "https://advancedoncology.de", "email": "contact@advancedoncology.de", "membership_status": "verified"},
         {"name": "Euro Data Consortium", "type": "research_institution", "country": "France", "description": "European data sharing consortium.", "website": "https://eurodata.eu", "email": "hello@eurodata.eu", "membership_status": "partner"},
     ]
@@ -506,8 +506,8 @@ async def seed_db(conn):
     org_ids = []
     for o in orgs_data:
         oid = await conn.fetchval("""
-            INSERT INTO organizations (org_id, org_name, org_type, country, description, website, contact_email, membership_status, member_count)
-            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 0)
+            INSERT INTO organizations (org_id, org_name, org_type, country, description, website, contact_email, membership_status, member_count, verification_status)
+            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 0, CASE WHEN $7 = 'verified' THEN 'verified' ELSE 'unverified' END)
             RETURNING org_id
         """, o["name"], o["type"], o["country"], o["description"], o["website"], o["email"], o["membership_status"])
         org_ids.append(oid)
@@ -532,6 +532,8 @@ async def seed_db(conn):
     # Org Members Seed (5 records)
     org_members = [
         (org_ids[0], user_ids.get("org_member"), 'admin', 'approved'),
+        # The industry demo user also runs the (not yet verified) pharma company
+        (org_ids[1], user_ids.get("org_member"), 'admin', 'approved'),
         (org_ids[0], user_ids.get("hcp"), 'member', 'approved'),
         (org_ids[0], user_ids.get("patient"), 'member', 'pending'),
         (org_ids[1], user_ids.get("admin"), 'admin', 'approved'),

@@ -118,10 +118,12 @@ class NotificationService:
         self,
         notif_type: NotificationType,
         data: Dict[str, Any],
+        include_security: bool = False,
     ) -> int:
-        """Shorthand for notifying all active admins (usually bypasses patient guards)."""
+        """Shorthand for notifying all active admins (usually bypasses patient guards).
+        include_security: also Security staff, for what they review."""
         try:
-            admin_ids = await self.model.get_admin_user_ids()
+            admin_ids = await (self.model.get_security_user_ids() if include_security else self.model.get_admin_user_ids())
             if not admin_ids:
                 return 0
 

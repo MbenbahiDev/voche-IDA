@@ -216,7 +216,7 @@ async def submit_verification(
     conn=Depends(get_connection)
 ):
     """
-    Submit verification documents (HCP only). Saved in doctor_verifications,
+    Submit verification documents (HCP only). Saved in verifications (health_worker),
     so the request reaches the admin queue. Same as POST /doctors/verification/upload.
     """
     if not is_health_worker(current_user):

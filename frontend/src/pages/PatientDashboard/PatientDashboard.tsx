@@ -1,5 +1,8 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CompanyVerification } from '../../components/profile/CompanyVerification';
+import { OrganisationVerification } from '../../components/profile/OrganisationVerification';
+import { verificationService } from '../../services/verificationService';
 import { Card } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -25,7 +28,8 @@ import {
   FlaskConical,
   Stethoscope,
   ClipboardList,
-  Clock
+  Clock,
+  BadgeCheck,
 } from 'lucide-react';
 import { DigitalConsentModal } from '../../components/trials/DigitalConsentModal';
 import { ReferralProgress, ReferralStatusBadge } from '../../components/trials/ReferralStatusBadge';
@@ -73,7 +77,8 @@ export default function PatientDashboard() {
   const { isAvatarLoading, handleAvatarUpload, handleAvatarDelete } = useAvatarUpload();
 
   const [isEditing, setIsEditing] = useState(false);
-  const [activeTab, setActiveTab] = useState('profile');
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'profile');
   const [profileImage, setProfileImage] = useState<string | null>(null);
 
   // Form states
@@ -186,8 +191,17 @@ export default function PatientDashboard() {
   const { data: assignedSurveys = [], isLoading: surveysLoading } = useAssignedSurveys(isAuthenticated && activeTab === 'surveys');
   const pendingSurveys = assignedSurveys.filter(a => a.status === 'pending' || a.status === 'in_progress');
 
+  // Industry accounts and people who run an organisation have something to verify
+  const { data: myVerifications } = useQuery({
+    queryKey: ['verifications', 'mine'],
+    queryFn: verificationService.getMine,
+    enabled: isAuthenticated,
+  });
+  const hasVerification = user?.user_type === 'industry' || !!myVerifications?.organisations.length;
+
   const tabs = [
     { id: 'profile', label: 'Profile Settings', icon: User },
+    ...(hasVerification ? [{ id: 'verification', label: 'Verification', icon: BadgeCheck }] : []),
     { id: 'design', label: 'Design & Appearance', icon: Palette },
     { id: 'mytrials', label: 'My Trials', icon: FlaskConical },
     { id: 'saved', label: 'Saved Trials', icon: Heart },
@@ -606,6 +620,21 @@ export default function PatientDashboard() {
           )}
 
 
+
+          {activeTab === 'verification' && hasVerification && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+              {user?.user_type === 'industry' && (
+                <Card className="p-6 border-border/60 shadow-sm">
+                  <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
+                    <BadgeCheck size={18} className="text-primary-color" />
+                    Your company account
+                  </h3>
+                  <CompanyVerification />
+                </Card>
+              )}
+              <OrganisationVerification />
+            </div>
+          )}
 
           {activeTab === 'notifications' && (
             <NotificationSettings />

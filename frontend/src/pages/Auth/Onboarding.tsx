@@ -13,6 +13,7 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { InterestSelector } from '../../components/profile/InterestSelector';
 import { LicenceVerification } from '../../components/profile/LicenceVerification';
+import { CompanyVerification } from '../../components/profile/CompanyVerification';
 import { useAuth } from '../../contexts/AuthContext';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
 import userService from '../../services/userService';
@@ -140,6 +141,21 @@ export default function Onboarding() {
                 <Button onClick={() => setRoleConfirmed(true)} disabled={!selectedRole} className="gap-2">
                   Continue
                   <ArrowRight size={16} />
+                </Button>
+              </div>
+            </div>
+          ) : role === 'industry' ? (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight">Verify your company account</h1>
+                <p className="text-muted-foreground mt-1">
+                  The VOCHE team checks industry accounts and their company. You can also do this later from your dashboard.
+                </p>
+              </div>
+              <CompanyVerification submitLabel="Send and finish" onSubmitted={() => finish()} />
+              <div className="flex justify-end border-t pt-4">
+                <Button variant="ghost" onClick={() => finish()} disabled={isSaving}>
+                  I'll do this later
                 </Button>
               </div>
             </div>

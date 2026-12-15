@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Optional, List, Dict, Union, Any
+from app.core.trust import person_trust_label
 from app.models.base_model import DBModel
 from app.schemas.user import UserDetailsResponse, UserProfileUpdate
 import json
@@ -62,6 +63,7 @@ class ProfileModel(DBModel):
             data["email_alerts"] = True
             data["push_notifications"] = False
             
+        data["trust_label"] = person_trust_label(data.get("user_type"), data.get("is_verified"))
         return UserDetailsResponse(**data)
 
     async def update_profile(self, user_id: str, updates: Dict[str, Any]):

@@ -44,9 +44,9 @@ ALTER TABLE comments ALTER COLUMN user_id DROP NOT NULL;
 ALTER TABLE content_reports ALTER COLUMN reporter_id DROP NOT NULL;
 
 -- 4. Doctor verification: the uploaded licence and its details --------------
-ALTER TABLE doctor_verifications ADD COLUMN IF NOT EXISTS document_url TEXT;
-ALTER TABLE doctor_verifications ADD COLUMN IF NOT EXISTS issuing_region VARCHAR(100);
-ALTER TABLE doctor_verifications ADD COLUMN IF NOT EXISTS expiration_date DATE;
+ALTER TABLE IF EXISTS doctor_verifications ADD COLUMN IF NOT EXISTS document_url TEXT;
+ALTER TABLE IF EXISTS doctor_verifications ADD COLUMN IF NOT EXISTS issuing_region VARCHAR(100);
+ALTER TABLE IF EXISTS doctor_verifications ADD COLUMN IF NOT EXISTS expiration_date DATE;
 
 -- 5. Notification types for verification results and moderation decisions --
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS check_notification_type;

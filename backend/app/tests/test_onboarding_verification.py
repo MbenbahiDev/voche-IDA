@@ -186,7 +186,7 @@ async def test_upload_is_stored_privately_and_reaches_the_admin_queue(client: As
     assert data["issuing_region"] == "Lagos"
     assert "document_url" not in data  # The storage location is never exposed
 
-    key = await db_value("SELECT document_url FROM doctor_verifications WHERE user_id = $1", user_id)
+    key = await db_value("SELECT document_url FROM verifications WHERE user_id = $1", user_id)
     assert key.startswith(f"licenses/{user_id}/") and key.endswith(".pdf")
     assert os.path.isfile(stored_path(key))
     assert not os.path.abspath(stored_path(key)).startswith(os.path.abspath("uploads") + os.sep)
@@ -224,7 +224,7 @@ async def test_files_that_are_not_documents_are_refused(client: AsyncClient, con
     res = await upload_licence(client, headers, content=content)
 
     assert res.status_code == 400
-    assert await db_value("SELECT COUNT(*) FROM doctor_verifications WHERE user_id = $1", user_id) == 0
+    assert await db_value("SELECT COUNT(*) FROM verifications WHERE user_id = $1", user_id) == 0
 
 
 async def test_file_over_5mb_is_refused(client: AsyncClient):
@@ -250,7 +250,7 @@ async def test_unsafe_file_name_is_ignored(client: AsyncClient):
     res = await upload_licence(client, headers, filename="../../../evil.pdf")
 
     assert res.status_code == 201, res.text
-    key = await db_value("SELECT document_url FROM doctor_verifications WHERE user_id = $1", user_id)
+    key = await db_value("SELECT document_url FROM verifications WHERE user_id = $1", user_id)
     assert "evil" not in key and ".." not in key
 
 
@@ -289,14 +289,14 @@ async def submit_through_users_route(client: AsyncClient, headers: dict):
     )
 
 
-async def test_users_route_writes_to_doctor_verifications(client: AsyncClient):
+async def test_users_route_writes_to_verifications(client: AsyncClient):
     user_id, headers = await create_user(client)
 
     res = await submit_through_users_route(client, headers)
 
     assert res.status_code == 200, res.text
     assert res.json()["data"]["status"] == "pending"
-    row = await db_row("SELECT * FROM doctor_verifications WHERE user_id = $1", user_id)
+    row = await db_row("SELECT * FROM verifications WHERE user_id = $1", user_id)
     assert row["license_number"] == "MD-777"
     assert row["issuing_region"] == "Accra"
     assert row["document_url"] is not None
@@ -310,7 +310,7 @@ async def test_users_route_is_for_doctors_only(client: AsyncClient):
 async def test_updating_a_pending_request_replaces_the_file(client: AsyncClient):
     user_id, headers = await create_user(client)
     await submit_through_users_route(client, headers)
-    old_key = await db_value("SELECT document_url FROM doctor_verifications WHERE user_id = $1", user_id)
+    old_key = await db_value("SELECT document_url FROM verifications WHERE user_id = $1", user_id)
 
     res = await client.patch(
         f"{BASE}/users/me/verification",
@@ -320,7 +320,7 @@ async def test_updating_a_pending_request_replaces_the_file(client: AsyncClient)
     )
 
     assert res.status_code == 200, res.text
-    row = await db_row("SELECT * FROM doctor_verifications WHERE user_id = $1", user_id)
+    row = await db_row("SELECT * FROM verifications WHERE user_id = $1", user_id)
     assert row["license_number"] == "MD-888"
     assert row["document_url"].endswith(".png")
     assert os.path.isfile(stored_path(row["document_url"]))
@@ -330,12 +330,12 @@ async def test_updating_a_pending_request_replaces_the_file(client: AsyncClient)
 async def test_withdrawing_deletes_the_request_and_its_file(client: AsyncClient):
     user_id, headers = await create_user(client)
     await submit_through_users_route(client, headers)
-    key = await db_value("SELECT document_url FROM doctor_verifications WHERE user_id = $1", user_id)
+    key = await db_value("SELECT document_url FROM verifications WHERE user_id = $1", user_id)
 
     res = await client.delete(f"{BASE}/users/me/verification", headers=headers)
 
     assert res.status_code == 200, res.text
-    assert await db_value("SELECT COUNT(*) FROM doctor_verifications WHERE user_id = $1", user_id) == 0
+    assert await db_value("SELECT COUNT(*) FROM verifications WHERE user_id = $1", user_id) == 0
     assert not os.path.exists(stored_path(key))
     assert (await client.delete(f"{BASE}/users/me/verification", headers=headers)).status_code == 404
 
@@ -343,7 +343,7 @@ async def test_withdrawing_deletes_the_request_and_its_file(client: AsyncClient)
 async def test_deleted_account_loses_its_licence_files(client: AsyncClient):
     user_id, headers = await create_user(client)
     await upload_licence(client, headers)
-    key = await db_value("SELECT document_url FROM doctor_verifications WHERE user_id = $1", user_id)
+    key = await db_value("SELECT document_url FROM verifications WHERE user_id = $1", user_id)
     await db_execute("UPDATE users SET deletion_scheduled_at = NOW() - INTERVAL '1 minute' WHERE id = $1", user_id)
 
     await cron_manager.purge_deleted_accounts()

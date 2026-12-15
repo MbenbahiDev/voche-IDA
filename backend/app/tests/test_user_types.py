@@ -98,7 +98,7 @@ async def test_approved_organisation_members_manage_surveys_whatever_their_type(
 
     org_id = await sql(
         "INSERT INTO organizations (org_name, org_type, country, contact_email) "
-        "VALUES ('Patients First', 'advocacy_group', 'Kenya', 'hi@example.com') RETURNING org_id",
+        "VALUES ('Patients First', 'patient_group', 'Kenya', 'hi@example.com') RETURNING org_id",
         fetch="fetchval",
     )
     await sql(

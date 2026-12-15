@@ -68,10 +68,12 @@ CREATE INDEX idx_user_profiles_location ON user_profiles(location); -- Trial mat
 
 COMMENT ON INDEX idx_user_profiles_location IS 'Geographic matching for trial site proximity';
 
--- Indexes for Doctor Verifications
-CREATE INDEX IF NOT EXISTS idx_doctor_verify_user_id ON doctor_verifications(user_id);
-CREATE INDEX IF NOT EXISTS idx_doctor_verify_status ON doctor_verifications(status);
-CREATE INDEX IF NOT EXISTS idx_doctor_verify_created_at ON doctor_verifications(created_at);
+-- Indexes for verifications
+CREATE INDEX IF NOT EXISTS idx_verifications_user_id ON verifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_verifications_status ON verifications(status);
+CREATE INDEX IF NOT EXISTS idx_verifications_created_at ON verifications(created_at);
+CREATE INDEX IF NOT EXISTS idx_verifications_status_target ON verifications(status, target_type);
+CREATE INDEX IF NOT EXISTS idx_verifications_organisation ON verifications(organisation_id);
 
 
 -- ============================================================================
@@ -83,8 +85,9 @@ CREATE INDEX IF NOT EXISTS idx_doctor_verify_created_at ON doctor_verifications(
 CREATE INDEX idx_organizations_org_type ON organizations(org_type);
 CREATE INDEX idx_organizations_country ON organizations(country);
 CREATE INDEX idx_organizations_membership_status ON organizations(membership_status);
+CREATE INDEX idx_organizations_verification_status ON organizations(verification_status);
 
-COMMENT ON INDEX idx_organizations_org_type IS 'Filter hospitals, research institutions, advocacy groups';
+COMMENT ON INDEX idx_organizations_org_type IS 'Filter by type (corporate, patient_group, hospital...)';
 COMMENT ON INDEX idx_organizations_membership_status IS 'Find verified/partner organizations';
 
 

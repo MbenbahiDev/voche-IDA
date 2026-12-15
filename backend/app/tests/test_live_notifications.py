@@ -364,7 +364,7 @@ async def test_new_licence_alerts_admins(client, people):
     assert res.status_code == 201
     alerts = await notifications_for(people["admin"], "verification_update")
     assert [a["title"] for a in alerts] == ["New licence to review"]
-    assert alerts[0]["link"] == "/admin?tab=licences"
+    assert alerts[0]["link"] == "/admin?tab=verifications"
     assert "Test Doctor" in alerts[0]["message"]
 
 

@@ -15,6 +15,8 @@ export interface AdminOverview {
     open_reports: number;
     critical_reports: number;
     pending_licences: number;
+    /** Licences, organisations and company accounts */
+    pending_verifications: number;
     pending_resources: number;
     pending_events: number;
   };

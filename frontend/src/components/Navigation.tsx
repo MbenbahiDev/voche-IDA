@@ -36,7 +36,7 @@ import {
 } from "../components/ui/dropdownmenu";
 
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
-import { accountLabel, isAdmin } from '../utils/userTypes';
+import { accountLabel, isSecurity } from '../utils/userTypes';
 import { dashboardPathFor } from '../utils/dashboard';
 
 const navItems = [
@@ -218,7 +218,7 @@ export default function Navigation() {
                   <span className="font-bold text-xs">Profile</span>
                 </DropdownMenuItem>
 
-                {isAdmin(user) && (
+                {isSecurity(user) && (
                   <DropdownMenuItem
                     onClick={() => navigate("/admin")}
                     className="px-4 py-2.5 rounded-xl focus:bg-primary-color/10 focus:text-primary-color cursor-pointer transition-colors gap-3"
