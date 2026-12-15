@@ -1,5 +1,5 @@
 -- D1-DB-02: trial sync, lifecycle states, structured eligibility, HCP referrals, sync logs.
--- Idempotent: init_db re-runs every migration on each startup.
+-- Safe to run again: databases from before schema_migrations run it one more time.
 -- Reuses what the schema already has instead of duplicating it:
 --   nct_id = ClinicalTrials.gov id, status = lifecycle state,
 --   trial_sites + countries = locations, trial_alerts = alert subscriptions.

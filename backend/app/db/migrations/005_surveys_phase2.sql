@@ -1,5 +1,5 @@
 -- D1-DB-03: survey branching, new question types and survey assignments.
--- Idempotent: init_db re-runs every migration on each startup.
+-- Safe to run again: databases from before schema_migrations run it one more time.
 -- Reuses existing columns: survey_questions.required = is_required,
 -- and the existing types 'scale' and 'open_text' cover likert scales and free text.
 

@@ -17,6 +17,7 @@
 -- 8. System and engagement
 --
 -- See: docs/conception/dbStrucutre.md for full specification
+-- The migrations in app/db/migrations/ run after this file (app/db/migrate.py)
 -- ============================================================================
 
 -- Enable required PostgreSQL extensions
@@ -432,7 +433,7 @@ CREATE TABLE IF NOT EXISTS trial_sync_logs (
     CONSTRAINT check_sync_status CHECK (status IN ('running', 'success', 'failed'))
 );
 
--- trial_consents (Phase 2, migration 006_trial_consents.sql)
+-- trial_consents (Phase 2, migration 006_oauth_and_account_states.sql)
 CREATE TABLE IF NOT EXISTS trial_consents (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     referral_id UUID NOT NULL UNIQUE REFERENCES trial_referrals(id) ON DELETE CASCADE,

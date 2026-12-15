@@ -1,5 +1,5 @@
--- Migration 006: account states, onboarding and social sign-in accounts
--- Runs on every startup, so every statement is safe to run again.
+-- Migration 006: account states, onboarding, social sign-in accounts and trial consents
+-- Safe to run again: databases from before schema_migrations run it one more time.
 
 -- 1. Users ------------------------------------------------------------------
 
@@ -57,3 +57,17 @@ ALTER TABLE notifications ADD CONSTRAINT check_notification_type CHECK (type IN 
     'resource_update', 'survey_available', 'system_announcement',
     'verification_update', 'moderation_action'
 ));
+
+-- 6. Digital consent for referred patients: one signed consent per referral -
+CREATE TABLE IF NOT EXISTS trial_consents (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    referral_id UUID NOT NULL UNIQUE REFERENCES trial_referrals(id) ON DELETE CASCADE,
+    trial_id UUID NOT NULL REFERENCES clinical_trials(trial_id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    consent_version VARCHAR(20) NOT NULL,
+    consent_text TEXT NOT NULL,                    -- exact text the patient agreed to
+    signed_name VARCHAR(200) NOT NULL,
+    signed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_trial_consents_user ON trial_consents(user_id);

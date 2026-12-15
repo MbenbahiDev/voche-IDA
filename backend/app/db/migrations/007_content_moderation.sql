@@ -1,5 +1,5 @@
--- Migration 007: content moderation
--- Runs on every startup, so every statement is safe to run again.
+-- Migration 007: content moderation and trial managers
+-- Safe to run again: databases from before schema_migrations run it one more time.
 
 -- 1. Posts and comments -------------------------------------------------------
 -- moderation_status keeps its meaning: pending = held for review, approved = published.
@@ -75,3 +75,14 @@ CREATE INDEX IF NOT EXISTS idx_content_reports_status_created ON content_reports
 CREATE INDEX IF NOT EXISTS idx_forum_posts_moderation_created ON forum_posts(moderation_status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_moderation_actions_target_user ON moderation_actions(target_user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_moderation_actions_report ON moderation_actions(report_id);
+
+-- 5. Trial managers and patient self-enrollment -----------------------------
+-- managed_by_id: the verified HCP an admin assigns to run a trial; they may change its lifecycle status.
+-- trial_referrals.hcp_user_id is NULL when a patient enrolls themselves after the eligibility screener.
+
+ALTER TABLE clinical_trials
+    ADD COLUMN IF NOT EXISTS managed_by_id UUID REFERENCES users(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_clinical_trials_managed_by ON clinical_trials(managed_by_id);
+
+ALTER TABLE trial_referrals ALTER COLUMN hcp_user_id DROP NOT NULL;

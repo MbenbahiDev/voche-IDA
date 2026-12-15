@@ -1,5 +1,5 @@
 -- D1-DB-01: AI chatbot persistence (conversations, messages, feedback).
--- Idempotent: init_db re-runs every migration on each startup.
+-- Safe to run again: databases from before schema_migrations run it one more time.
 
 CREATE TABLE IF NOT EXISTS chat_conversations (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

@@ -25,12 +25,12 @@ os.environ["PRIVATE_UPLOADS_DIR"] = _private_uploads.name
 os.environ["STORAGE_BACKEND"] = "local"
 
 from app.main import app
+from app.db.migrate import run_migrations
 from app.db.postgres import PostgresDB
 from app.db.redis import connect_redis, disconnect_redis, get_redis_client
 from app.core.config import settings
 
 DB_DIR = BASE_DIR / "app" / "db"
-MIGRATION_FILES = sorted((DB_DIR / "migrations").glob("*.sql"))
 
 # --- 2. EVENT LOOP ---
 @pytest.fixture(scope="session")
@@ -57,15 +57,17 @@ async def _build_schema(conn):
         """)
         await conn.execute((DB_DIR / "schema.sql").read_text(encoding="utf-8"))
         await conn.execute((DB_DIR / "indexes.sql").read_text(encoding="utf-8"))
-        for migration in MIGRATION_FILES:
-            await conn.execute(migration.read_text(encoding="utf-8"))
+        await run_migrations(conn)
 
 
 async def _empty_all_tables(conn):
-    """Delete every row so each test starts from an empty database.
+    """Delete every row so each test starts from an empty database (also rows a migration inserted).
     Much faster than rebuilding the tables for every test."""
     tables = [r["name"] for r in await conn.fetch(
-        "SELECT quote_ident(tablename) AS name FROM pg_tables WHERE schemaname = 'public'"
+        """
+        SELECT quote_ident(tablename) AS name FROM pg_tables
+        WHERE schemaname = 'public' AND tablename <> 'schema_migrations'
+        """
     )]
     try:
         async with conn.transaction():
@@ -81,11 +83,6 @@ async def _empty_all_tables(conn):
         "SELECT quote_ident(sequencename) AS name FROM pg_sequences WHERE schemaname = 'public'"
     ):
         await conn.execute(f"ALTER SEQUENCE {seq['name']} RESTART")
-
-    # Migrations run on every app startup, so they are idempotent. Running them again
-    # puts back any reference rows a migration inserts.
-    for migration in MIGRATION_FILES:
-        await conn.execute(migration.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="function")
