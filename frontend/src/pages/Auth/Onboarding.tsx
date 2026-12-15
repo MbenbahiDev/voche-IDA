@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import Cookies from 'universal-cookie';
-import { ArrowRight, Building2, HeartHandshake, Loader2, Stethoscope, User } from 'lucide-react';
+import {
+  ArrowRight, BookOpen, Building2, FlaskConical, GraduationCap, HeartHandshake, Landmark, Loader2, Stethoscope,
+  User, Users,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
@@ -16,14 +19,21 @@ import userService from '../../services/userService';
 import type { OnboardingDetails } from '../../services/userService';
 import type { UserType } from '../../types/db';
 import { dashboardPathFor } from '../../utils/dashboard';
+import { USER_TYPE_OPTIONS } from '../../utils/userTypes';
 import idaLogo from '../../assets/ida.webp';
 
-const roles: { value: UserType; label: string; description: string; icon: typeof User }[] = [
-  { value: 'patient', label: 'Patient / Participant', description: 'Find trials, resources and support.', icon: User },
-  { value: 'caregiver', label: 'Caregiver', description: 'Support someone in your care.', icon: HeartHandshake },
-  { value: 'hcp', label: 'Healthcare Professional', description: 'Verify your license and share your expertise.', icon: Stethoscope },
-  { value: 'org_member', label: 'Organization Member', description: 'Represent your organization on VOCHE.', icon: Building2 },
-];
+const ICONS: Record<UserType, typeof User> = {
+  patient: User,
+  caregiver: HeartHandshake,
+  healthcare_professional: Stethoscope,
+  researcher: FlaskConical,
+  student: GraduationCap,
+  civil_society: Users,
+  policymaker: Landmark,
+  industry: Building2,
+  other: BookOpen,
+};
+const roles = USER_TYPE_OPTIONS.map((option) => ({ ...option, icon: ICONS[option.value] }));
 
 export default function Onboarding() {
   const navigate = useNavigate();
@@ -48,12 +58,13 @@ export default function Onboarding() {
     );
   }
 
-  if (user.onboarding_completed_at && !isSaving) {
+  const needsRole = !user.user_type || !!user.user_type_needs_review;
+
+  if (user.onboarding_completed_at && !needsRole && !isSaving) {
     return <Navigate to={dashboardPathFor(user.user_type)} replace />;
   }
 
-  const needsRole = !user.user_type;
-  const role = user.user_type ?? selectedRole;
+  const role = needsRole ? selectedRole : user.user_type;
   const showRoleStep = needsRole && !roleConfirmed;
   const totalSteps = needsRole ? 2 : 1;
   const currentStep = showRoleStep ? 1 : totalSteps;
@@ -95,7 +106,11 @@ export default function Onboarding() {
             <div className="space-y-6">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight">How will you use VOCHE?</h1>
-                <p className="text-muted-foreground mt-1">Choose the role that describes you best.</p>
+                <p className="text-muted-foreground mt-1">
+                  {user.user_type_needs_review
+                    ? 'VOCHE now has more types of member. Please choose the one that describes you best.'
+                    : 'Choose the one that describes you best.'}
+                </p>
               </div>
               <div className="grid sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Your role">
                 {roles.map((option) => {
@@ -128,7 +143,7 @@ export default function Onboarding() {
                 </Button>
               </div>
             </div>
-          ) : role === 'hcp' ? (
+          ) : role === 'healthcare_professional' ? (
             <div className="space-y-6">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight">Verify your medical license</h1>

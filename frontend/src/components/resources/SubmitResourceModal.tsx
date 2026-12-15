@@ -160,7 +160,7 @@ export function SubmitResourceModal({ open, onOpenChange, categories }: SubmitRe
         <DialogHeader>
           <DialogTitle className={isDark ? 'text-white' : 'text-zinc-950'}>Share a resource</DialogTitle>
           <DialogDescription className={isDark ? 'text-zinc-400' : 'text-zinc-500'}>
-            {user?.user_type === 'admin'
+            {user?.platform_role === 'admin'
               ? 'As an admin, your resource is published straight away.'
               : 'An admin reviews every resource before it appears in the hub.'}
           </DialogDescription>
@@ -330,7 +330,7 @@ export function SubmitResourceModal({ open, onOpenChange, categories }: SubmitRe
             className="gap-2 cursor-pointer"
           >
             {submit.isPending && <Loader2 size={16} className="animate-spin" />}
-            {submit.isPending ? 'Sending...' : user?.user_type === 'admin' ? 'Publish' : 'Send for review'}
+            {submit.isPending ? 'Sending...' : user?.platform_role === 'admin' ? 'Publish' : 'Send for review'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -144,7 +144,8 @@ class SystemService:
                 "Recruiting", "Active", "Completed", "Suspended", "Not yet recruiting",
             ],
             "roles": [
-                "patient", "hcp", "org_member", "admin", "caregiver",
+                "patient", "caregiver", "healthcare_professional", "researcher", "student",
+                "civil_society", "policymaker", "industry", "other",
             ],
             "community_types": [
                 "disease_specific", "general", "hcp_only",

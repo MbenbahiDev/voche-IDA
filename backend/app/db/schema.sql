@@ -35,7 +35,8 @@ SET timezone = 'UTC';
 -- users: Core identity and access control
 -- -----------------------------------------------------------------------------
 -- Purpose: Main user authentication and profile data
--- Roles: patient, caregiver, hcp (healthcare professional), org_member, admin
+-- Types: patient, caregiver, healthcare_professional, researcher, student, civil_society,
+--        policymaker, industry, other. Roles (platform_role): user, security, admin
 -- Notes: Email is primary login credential, password_hash uses Argon2/Bcrypt
 --        (NULL for Google sign-in users without a password)
 -- -----------------------------------------------------------------------------
@@ -49,7 +50,22 @@ CREATE TABLE users (
     password_hash VARCHAR(255),
 
     -- User Identity
-    user_type VARCHAR(50),                       -- patient, caregiver, hcp, org_member, admin (NULL until chosen during onboarding)
+    user_type VARCHAR(50),                       -- one of 9 types, see check_user_type (NULL until chosen during onboarding)
+    user_type_needs_review BOOLEAN NOT NULL DEFAULT FALSE, -- asked to choose their type again (former organisation members)
+    platform_role VARCHAR(20) NOT NULL DEFAULT 'user', -- user, security, admin (the VOCHE Team)
+    audience VARCHAR(20) GENERATED ALWAYS AS (     -- worked out from user_type, see app/core/roles.py
+        CASE user_type
+            WHEN 'patient' THEN 'patient'
+            WHEN 'caregiver' THEN 'patient'
+            WHEN 'healthcare_professional' THEN 'health_worker'
+            WHEN 'researcher' THEN 'researcher'
+            WHEN 'student' THEN 'researcher'
+            WHEN 'industry' THEN 'corporate'
+            WHEN 'civil_society' THEN 'everyone'
+            WHEN 'policymaker' THEN 'everyone'
+            WHEN 'other' THEN 'everyone'
+        END
+    ) STORED,
     display_name VARCHAR(100) NOT NULL,
     first_name VARCHAR(100),
     last_name VARCHAR(100),
@@ -82,12 +98,17 @@ CREATE TABLE users (
     onboarding_completed_at TIMESTAMPTZ,
 
     -- Constraints
-    CONSTRAINT check_user_type CHECK (user_type IN ('patient', 'caregiver', 'hcp', 'org_member', 'admin')),
+    CONSTRAINT check_user_type CHECK (user_type IN (
+        'patient', 'caregiver', 'healthcare_professional', 'researcher', 'student',
+        'civil_society', 'policymaker', 'industry', 'other'
+    )),
+    CONSTRAINT check_platform_role CHECK (platform_role IN ('user', 'security', 'admin')),
     CONSTRAINT check_user_status CHECK (status IN ('active', 'onboarding', 'suspended', 'pending', 'deleted'))
 );
 
 COMMENT ON TABLE users IS 'Core user authentication and identity management';
-COMMENT ON COLUMN users.user_type IS 'User role: patient, caregiver, hcp, org_member, or admin';
+COMMENT ON COLUMN users.user_type IS 'Who the user is: one of 9 self-declared types';
+COMMENT ON COLUMN users.platform_role IS 'What the user may do: user, security or admin (never shown as superuser)';
 COMMENT ON COLUMN users.consent_given IS 'GDPR/HIPAA consent acknowledgment flag';
 
 
@@ -1093,7 +1114,7 @@ CREATE TABLE surveys (
     consent_text TEXT,
     
     -- Targeting
-    target_audience JSONB DEFAULT '[]',           -- Array of user types/roles
+    target_audience JSONB DEFAULT '[]',           -- Array of user types (empty = everyone)
     estimated_time VARCHAR(50),
     
     -- Status

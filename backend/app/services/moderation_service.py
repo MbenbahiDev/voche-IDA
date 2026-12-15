@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.core import moderation_rules as rules
+from app.core.roles import is_admin
 from app.models.moderation_model import ModerationModel, OPEN_REPORT_STATUSES, REPORTABLE
 from app.schemas.notification import NotificationType
 from app.services.audit_service import AuditService
@@ -236,7 +237,7 @@ class ModerationService:
                     raise ModerationError(400, "NO_AUTHOR", "The author's account no longer exists")
                 if author_id == moderator_id:
                     raise ModerationError(400, "OWN_ACCOUNT", "You can't take action against your own account")
-                if author.get("user_type") == "admin":
+                if is_admin(author):
                     raise ModerationError(400, "ADMIN_ACCOUNT", "Admin accounts can't be warned, suspended or banned")
 
             # 1. The content

@@ -43,7 +43,7 @@ async def _get_token_user(token_creds: Optional[HTTPAuthorizationCredentials], c
             return None
 
         user = await conn.fetchrow("""
-            SELECT id, email, user_type, is_active, status, suspended_until, suspended_reason
+            SELECT id, email, user_type, platform_role, is_active, status, suspended_until, suspended_reason
             FROM users
             WHERE id = $1
         """, user_id)

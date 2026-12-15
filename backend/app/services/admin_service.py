@@ -53,6 +53,10 @@ async def admin_overview(conn) -> Dict[str, Any]:
         "SELECT COALESCE(user_type, 'no_role') AS user_type, COUNT(*) AS total "
         "FROM users WHERE status <> 'deleted' GROUP BY 1 ORDER BY 2 DESC"
     )
+    team = await conn.fetch(
+        "SELECT platform_role, COUNT(*) AS total FROM users "
+        "WHERE status <> 'deleted' AND platform_role <> 'user' GROUP BY 1"
+    )
     activity = await conn.fetchrow(
         """
         SELECT
@@ -80,6 +84,8 @@ async def admin_overview(conn) -> Dict[str, Any]:
         "users": {
             "total": sum(r["total"] for r in by_type),
             "by_type": {r["user_type"]: r["total"] for r in by_type},
+            # The VOCHE Team, also counted in by_type under their own type
+            "by_role": {"security": 0, "admin": 0, **{r["platform_role"]: r["total"] for r in team}},
             "new_last_7_days": activity["new_users"],
             "suspended": activity["suspended"],
         },

@@ -11,8 +11,11 @@ import type { AssignedSurvey } from '../../services/surveyService';
 
 const SIGN_IN_MESSAGE = 'Sign in to your Voche account to take surveys.';
 
-export const canManageSurveys = (user: { user_type: string; is_verified?: boolean } | null | undefined) =>
-  !!user && (user.user_type === 'admin' || user.user_type === 'org_member' || (user.user_type === 'hcp' && !!user.is_verified));
+export const canManageSurveys = (
+  user: { user_type: string; is_verified?: boolean; platform_role?: string; is_org_member?: boolean } | null | undefined,
+) =>
+  !!user && (user.platform_role === 'admin' || !!user.is_org_member
+    || (user.user_type === 'healthcare_professional' && !!user.is_verified));
 
 const formatDate = (value?: string | null) => (value ? new Date(value).toLocaleDateString() : null);
 

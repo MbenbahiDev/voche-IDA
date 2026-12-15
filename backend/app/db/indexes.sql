@@ -28,6 +28,8 @@
 -- Purpose: Fast login lookups, role-based queries, active user filtering
 CREATE INDEX idx_users_email ON users(email);
 CREATE INDEX idx_users_user_type ON users(user_type);
+CREATE INDEX idx_users_audience ON users(audience);
+CREATE INDEX idx_users_platform_role ON users(platform_role) WHERE platform_role <> 'user';
 CREATE INDEX idx_users_status ON users(status);
 CREATE INDEX idx_users_is_active ON users(is_active) WHERE is_active = TRUE;
 CREATE INDEX idx_users_created_at ON users(created_at DESC); -- Recent users
@@ -38,7 +40,7 @@ CREATE INDEX idx_users_verification ON users USING GIN (verification);
 CREATE INDEX idx_users_verification_status ON users ((verification->>'status'));
 
 COMMENT ON INDEX idx_users_email IS 'Fast login credential lookup';
-COMMENT ON INDEX idx_users_user_type IS 'Filter users by role (patient, hcp, admin)';
+COMMENT ON INDEX idx_users_user_type IS 'Filter users by type (patient, healthcare_professional...)';
 COMMENT ON INDEX idx_users_status IS 'Query active, suspended, or deleted users';
 
 

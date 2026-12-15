@@ -13,7 +13,7 @@ async def people(client: AsyncClient, setup_test_db):
     return {
         "patient": await make_user(client, "patient@example.com"),
         "other": await make_user(client, "other@example.com"),
-        "doctor": await make_user(client, "doctor@example.com", "hcp"),
+        "doctor": await make_user(client, "doctor@example.com", "healthcare_professional"),
         "admin": await make_user(client, "admin@example.com", "admin"),
     }
 
@@ -61,7 +61,7 @@ async def test_overview_counts_what_waits_for_review(client, people):
         "pending_resources": 0, "pending_events": 0,
     }
     assert body["users"]["total"] == 4
-    assert body["users"]["by_type"]["admin"] == 1
+    assert body["users"]["by_role"] == {"security": 0, "admin": 1}
     assert body["users"]["new_last_7_days"] == 4
     assert body["activity"]["posts_last_7_days"] == 1
     assert body["health"]["database"] == "connected"

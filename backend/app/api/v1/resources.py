@@ -3,6 +3,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.admin_middleware import admin_required
@@ -136,12 +137,12 @@ async def submit_resource(
         raise HTTPException(status_code=422, detail="Add a title (5+ characters) and a description (20+ characters).")
 
     file_info = await store_resource_file(file, type.value) if has_file else None
-    is_admin = current_user.get("user_type") == "admin"
+    admin = is_admin(current_user)
     try:
         resource = await ResourceModel(conn).create_submission(
             submitted_by=current_user["id"],
             payload=payload,
-            approval_status="approved" if is_admin else "pending",
+            approval_status="approved" if admin else "pending",
             organization_id=await submitter_organization(conn, current_user["id"]),
             file_info=file_info,
         )

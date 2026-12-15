@@ -9,7 +9,7 @@ export default function Layout() {
   const { user } = useAuth();
   useLiveNotifications();
 
-  if (user && !user.user_type) {
+  if (user && (!user.user_type || user.user_type_needs_review)) {
     return <Navigate to="/onboarding" replace />;
   }
 

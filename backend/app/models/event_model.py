@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from datetime import date
 
 from app.models.base_model import DBModel
+from app.core.roles import is_admin
 
 DETAIL_COLUMNS = """
     event_id, title, description, event_date, event_time,
@@ -26,7 +27,7 @@ def can_view_event(event: Dict[str, Any], viewer: Optional[Dict[str, Any]]) -> b
         return True
     if not viewer:
         return False
-    return viewer.get("user_type") == "admin" or str(event.get("created_by")) == str(viewer.get("id"))
+    return is_admin(viewer) or str(event.get("created_by")) == str(viewer.get("id"))
 
 
 class EventModel(DBModel):

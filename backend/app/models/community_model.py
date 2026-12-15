@@ -1,12 +1,13 @@
 import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from app.core.roles import HEALTH_WORKER, is_admin
 from app.models.base_model import DBModel
 from app.models.moderation_model import ModerationModel, VISIBLE_STATUSES_FOR_AUTHOR
 from app.services.moderation_service import FilterResult, alert_admins_if_urgent, score_content
 
 # Shown next to a verified doctor's name
-VERIFIED_HCP_SQL = "(u.user_type = 'hcp' AND u.is_verified = TRUE) AS author_is_verified_hcp"
+VERIFIED_HCP_SQL = "(u.user_type = 'healthcare_professional' AND u.is_verified = TRUE) AS author_is_verified_hcp"
 
 # Content a moderator hid or removed can't be edited by its author any more
 LOCKED_BY_MODERATOR = ("hidden", "removed")
@@ -19,7 +20,7 @@ def can_view_content(item: Dict[str, Any], viewer: Optional[Dict[str, Any]]) -> 
         return True
     if not viewer:
         return False
-    if viewer.get("user_type") == "admin":
+    if is_admin(viewer):
         return True
     return str(item.get("user_id")) == str(viewer.get("id")) and status in VISIBLE_STATUSES_FOR_AUTHOR
 
@@ -645,7 +646,7 @@ class CommunityModel(DBModel):
         if user:
             data["author_display_name"] = user["display_name"]
             data["author_avatar"] = user["avatar"]
-            data["author_is_verified_hcp"] = user["user_type"] == "hcp" and bool(user["is_verified"])
+            data["author_is_verified_hcp"] = user["user_type"] == HEALTH_WORKER and bool(user["is_verified"])
         else:
             data["author_display_name"] = "Unknown User"
             data["author_avatar"] = None

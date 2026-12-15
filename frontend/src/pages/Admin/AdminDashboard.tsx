@@ -23,7 +23,7 @@ const TABS: { id: TabId; label: string; icon: ReactNode }[] = [
 export default function AdminDashboard() {
   const { user, isAuthenticated, isLoading } = useAuthContext();
   const [params, setParams] = useSearchParams();
-  const isAdmin = user?.user_type === 'admin';
+  const isAdmin = user?.platform_role === 'admin';
 
   const overview = useQuery({
     queryKey: ['admin', 'overview'],

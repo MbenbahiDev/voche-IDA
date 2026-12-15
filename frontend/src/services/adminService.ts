@@ -21,6 +21,8 @@ export interface AdminOverview {
   users: {
     total: number;
     by_type: Record<string, number>;
+    /** The VOCHE Team, also counted in by_type */
+    by_role: { security: number; admin: number };
     new_last_7_days: number;
     suspended: number;
   };

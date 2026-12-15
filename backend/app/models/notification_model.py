@@ -244,6 +244,6 @@ class NotificationModel(DBModel):
     async def get_admin_user_ids(self) -> List[str]:
         """Return IDs of all active admin users."""
         rows = await self.conn.fetch(
-            "SELECT id FROM users WHERE user_type = 'admin' AND is_active = TRUE AND status = 'active'"
+            "SELECT id FROM users WHERE platform_role = 'admin' AND is_active = TRUE AND status = 'active'"
         )
         return [str(row["id"]) for row in rows]

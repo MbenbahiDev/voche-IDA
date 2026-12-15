@@ -45,7 +45,7 @@ async def account(client, email, user_type="patient", verified=False):
     await client.post("/api/v1/auth/register", json={
         "email": email, "password": pwd, "first_name": "T", "last_name": "U", "user_type": "patient"})
     async with PostgresDB.get_pool().acquire() as conn:
-        uid = await conn.fetchval("UPDATE users SET user_type = $2, is_verified = $3 WHERE email = $1 RETURNING id",
+        uid = await conn.fetchval("UPDATE users SET user_type = CASE WHEN $2 = 'admin' THEN 'other' ELSE $2 END, platform_role = CASE WHEN $2 = 'admin' THEN 'admin' ELSE 'user' END, is_verified = $3 WHERE email = $1 RETURNING id",
                                   email, user_type, verified)
     res = await client.post("/api/v1/auth/login", json={"email": email, "password": pwd})
     return {"Authorization": f"Bearer {res.json()['access_token']}"}, uid
@@ -137,8 +137,8 @@ async def test_draft_save_resume_and_clear_on_submit(client):
 async def test_assign_permissions_results_and_notifications(client):
     sid, _ = await branching_survey()
     closed_sid, _ = await branching_survey(status="closed")
-    doctor, _ = await account(client, "assigner@example.com", "hcp", verified=True)
-    unverified, _ = await account(client, "assigner_new@example.com", "hcp", verified=False)
+    doctor, _ = await account(client, "assigner@example.com", "healthcare_professional", verified=True)
+    unverified, _ = await account(client, "assigner_new@example.com", "healthcare_professional", verified=False)
     patient, patient_id = await account(client, "assignee@example.com")
     url = f"/api/v1/surveys/{sid}/assign"
     body = {"patient_emails": ["Assignee@example.com", "nobody@example.com", "assigner@example.com"],

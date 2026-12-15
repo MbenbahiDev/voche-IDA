@@ -1,6 +1,7 @@
 from datetime import date
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Depends, File, Form, Response, UploadFile, status
+from app.core.roles import is_admin
 from typing import List, Optional
 from app.api.dependencies.connections import get_connection
 
@@ -15,11 +16,6 @@ from app.services.verification_service import (
 )
 
 router = APIRouter(prefix="/doctors", tags=["Doctor Verification"])
-
-# Helper for admin check
-def is_admin(user: dict) -> bool:
-    return user.get("user_type") == "admin"
-
 
 @router.post("/verification", response_model=VerificationResponse, status_code=status.HTTP_201_CREATED)
 async def submit_verification(

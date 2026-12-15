@@ -38,7 +38,7 @@ async def db_execute(query: str, *args):
         return await conn.execute(query, *args)
 
 
-async def create_user(client: AsyncClient, user_type: str = "hcp") -> tuple[str, dict]:
+async def create_user(client: AsyncClient, user_type: str = "healthcare_professional") -> tuple[str, dict]:
     """Register a user. Returns (user_id, auth headers)."""
     email = f"onboard_{secrets.token_hex(4)}@example.com"
     res = await client.post(f"{BASE}/auth/register", json={
@@ -52,7 +52,7 @@ async def create_user(client: AsyncClient, user_type: str = "hcp") -> tuple[str,
 
 async def create_admin(client: AsyncClient) -> dict:
     user_id, headers = await create_user(client, "patient")
-    await db_execute("UPDATE users SET user_type = 'admin' WHERE id = $1", user_id)
+    await db_execute("UPDATE users SET platform_role = 'admin' WHERE id = $1", user_id)
     return headers
 
 
@@ -131,7 +131,7 @@ async def test_onboarding_keeps_the_first_completion_date(client: AsyncClient):
 async def test_onboarding_cannot_change_an_existing_role(client: AsyncClient):
     user_id, headers = await create_user(client, "patient")
 
-    res = await client.post(f"{BASE}/users/onboarding/complete", json={"user_type": "hcp"}, headers=headers)
+    res = await client.post(f"{BASE}/users/onboarding/complete", json={"user_type": "healthcare_professional"}, headers=headers)
 
     assert res.status_code == 400
     assert await db_value("SELECT user_type FROM users WHERE id = $1", user_id) == "patient"

@@ -2,6 +2,7 @@ import json
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 from app.models.base_model import DBModel
+from app.core.roles import is_admin
 
 # What any reader may see about a resource (the storage key of its file stays internal)
 PUBLIC_COLUMNS = """
@@ -31,7 +32,7 @@ def can_view_resource(resource: Dict[str, Any], viewer: Optional[Dict[str, Any]]
         return True
     if not viewer:
         return False
-    return viewer.get("user_type") == "admin" or str(resource.get("submitted_by")) == str(viewer.get("id"))
+    return is_admin(viewer) or str(resource.get("submitted_by")) == str(viewer.get("id"))
 
 
 class ResourceModel(DBModel):

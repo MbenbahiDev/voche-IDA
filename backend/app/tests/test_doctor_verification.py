@@ -43,7 +43,7 @@ async def test_doctor_verification_flow(client: AsyncClient, unique_email, auth_
     # Promote to admin directly via DB
     pool = PostgresDB.get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("UPDATE users SET user_type = 'admin' WHERE email = $1", admin_email)
+        await conn.execute("UPDATE users SET platform_role = 'admin' WHERE email = $1", admin_email)
     
     # Login Admin
     resp = await client.post("/api/v1/auth/login", json={"email": admin_email, "password": "password123"})
@@ -67,8 +67,8 @@ async def test_doctor_verification_flow(client: AsyncClient, unique_email, auth_
     # But /users/me queries DB directly.
     resp = await client.get("/api/v1/users/me", headers=headers)
     data = resp.json()
-    assert data["user_type"] == "hcp"
+    assert data["user_type"] == "healthcare_professional"
     # Verify verification JSONB status
-    assert data["user_type"] == "hcp"
+    assert data["user_type"] == "healthcare_professional"
     assert data.get("verification") is not None
     assert data.get("verification").get("status") == "approved"

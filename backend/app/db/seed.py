@@ -33,8 +33,10 @@ async def seed_db(conn):
     
     users_data = [
         {
+            "key": "admin",
             "email": "admin@voche.com",
-            "role": "admin",
+            "role": "other",
+            "platform_role": "admin",
             "display_name": "AdminUser",
             "first_name": "System",
             "last_name": "Admin",
@@ -43,8 +45,9 @@ async def seed_db(conn):
             "bio": "Platform Administrator"
         },
         {
+            "key": "hcp",
             "email": "doctor@hospital.com",
-            "role": "hcp",
+            "role": "healthcare_professional",
             "display_name": "Dr. Smith",
             "first_name": "John",
             "last_name": "Smith",
@@ -58,6 +61,7 @@ async def seed_db(conn):
             "bio": "Oncologist with 10 years experience."
         },
         {
+            "key": "patient",
             "email": "patient@example.com",
             "role": "patient",
             "display_name": "JaneDoe",
@@ -68,6 +72,7 @@ async def seed_db(conn):
             "bio": "Patient advocate."
         },
         {
+            "key": "caregiver",
             "email": "caregiver@example.com",
             "role": "caregiver",
             "display_name": "SamCare",
@@ -78,8 +83,9 @@ async def seed_db(conn):
             "bio": "Caring for a family member."
         },
         {
+            "key": "org_member",
             "email": "org_admin@pharma.com",
-            "role": "org_member",
+            "role": "industry",
             "display_name": "PharmaRep",
             "first_name": "Robert",
             "last_name": "Pharma",
@@ -96,26 +102,27 @@ async def seed_db(conn):
         
         uid = await conn.fetchval("""
             INSERT INTO users (
-                email, password_hash, user_type, display_name, first_name, last_name, 
+                email, password_hash, user_type, platform_role, display_name, first_name, last_name, 
                 status, is_active, is_verified, profile_completed,
                 notification_preferences, verification, avatar
             ) 
             VALUES (
-                $1, $2, $3, $4, $5, $6,
+                $1, $2, $3, $10, $4, $5, $6,
                 'active', TRUE, $7, TRUE, 
                 '{"emailAlerts": true, "pushNotifications": true, "frequency": "instant", "notificationTypes": {"trial_match": true, "trial_alert": true, "community_reply": true, "community_like": true, "event_reminder": true, "event_update": true, "org_request_update": true, "resource_update": true, "survey_available": true, "system_announcement": true}}'::jsonb,
                 $8, $9
             )
             ON CONFLICT (email) DO UPDATE SET 
                 user_type = EXCLUDED.user_type,
+                platform_role = EXCLUDED.platform_role,
                 is_verified = EXCLUDED.is_verified,
                 verification = EXCLUDED.verification,
                 avatar = EXCLUDED.avatar
             RETURNING id
         """, u["email"], pwd_hash, u["role"], u["display_name"], u["first_name"], u["last_name"], 
-           u["is_verified"], json.dumps(u["verification"]), avatar_url)
+           u["is_verified"], json.dumps(u["verification"]), avatar_url, u.get("platform_role", "user"))
         
-        user_ids[u["role"]] = uid
+        user_ids[u["key"]] = uid
         
         # User Profile
         await conn.execute("""

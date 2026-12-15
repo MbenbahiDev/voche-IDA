@@ -37,7 +37,7 @@ async def create_admin_user(client: AsyncClient, email: str = "admin_test@exampl
     # Signup cannot create admins: promote directly in the database
     pool = PostgresDB.get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("UPDATE users SET user_type = 'admin' WHERE email = $1", email)
+        await conn.execute("UPDATE users SET platform_role = 'admin' WHERE email = $1", email)
     login_res = await client.post("/api/v1/auth/login", json={
         "email": email,
         "password": pwd,

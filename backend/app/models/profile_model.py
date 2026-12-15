@@ -17,11 +17,15 @@ class ProfileModel(DBModel):
         """
         query = """
             SELECT 
-                u.id, u.email, u.user_type, u.display_name, u.first_name, u.last_name, 
+                u.id, u.email, u.user_type, u.platform_role, u.audience, u.user_type_needs_review,
+                u.display_name, u.first_name, u.last_name, 
                 u.country, u.language_preference, u.avatar, u.is_verified, 
                 u.profile_completed, u.created_at, u.is_active,
                 u.verification, u.notification_preferences, u.deletion_scheduled_at,
                 u.status, u.onboarding_completed_at,
+                EXISTS (
+                    SELECT 1 FROM organization_members m WHERE m.user_id = u.id AND m.status = 'approved'
+                ) AS is_org_member,
                 up.bio, up.interests, up.location, up.profile_visibility,
                 up.notification_enabled, up.email_alerts, up.push_notifications
             FROM users u

@@ -233,7 +233,7 @@ export default function PatientDashboard() {
       <PageHeader
         title={formData.first_name && formData.last_name ? `${formData.first_name} ${formData.last_name}` : formData.display_name || 'Guest User'}
         description={formData.bio}
-        badgeText={roleLabelFor(user?.user_type)}
+        badgeText={roleLabelFor(user?.user_type, user?.platform_role)}
         variant="green"
         className="mb-0"
         action={

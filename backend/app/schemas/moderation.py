@@ -151,6 +151,7 @@ class QueueItem(BaseModel):
     author_id: Optional[UUID] = None
     author_name: Optional[str] = None
     author_type: Optional[str] = None
+    author_role: Optional[str] = None
     author_status: Optional[str] = None
     author_suspended_until: Optional[datetime] = None
     author_history: Optional[AuthorHistory] = None

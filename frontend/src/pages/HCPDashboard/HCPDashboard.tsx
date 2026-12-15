@@ -161,7 +161,7 @@ export default function HCPDashboard() {
     }
   };
 
-  const isDoctor = user?.user_type === 'hcp';
+  const isDoctor = user?.user_type === 'healthcare_professional';
   const isVerifiedDoctor = isDoctor && !!user?.is_verified;
 
   const { data: referrals = [], isLoading: referralsLoading } = useQuery({
@@ -216,7 +216,7 @@ export default function HCPDashboard() {
       <PageHeader
         title={formData.name}
         description={formData.bio}
-        badgeText={roleLabelFor(user?.user_type)}
+        badgeText={roleLabelFor(user?.user_type, user?.platform_role)}
         variant="green"
         className="mb-0"
         action={

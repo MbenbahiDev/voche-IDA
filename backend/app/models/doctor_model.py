@@ -121,7 +121,7 @@ class DoctorModel(DBModel):
                     """
                     UPDATE users
                     SET is_verified = TRUE,
-                        user_type = 'hcp',
+                        user_type = 'healthcare_professional',
                         verification = jsonb_set(COALESCE(verification, '{}'::jsonb), '{status}', '"approved"'::jsonb)
                     WHERE id = $1
                     """,

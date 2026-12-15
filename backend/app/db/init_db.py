@@ -16,6 +16,7 @@ async def init_db():
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
     
     async with pool.acquire() as conn:
+        needs_sample_data = False
         table_exists = await conn.fetchval(
             "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'users')"
         )
@@ -34,13 +35,17 @@ async def init_db():
                     await conn.execute(schema_sql)
                     await conn.execute(indexes_sql)
                 logger.info("✅ Database schema and indexes applied.")
-                try:
-                    await seed_db(conn)
-                except Exception as e:
-                    logger.error(f"❌ Seeding failed: {e}")  
+                needs_sample_data = True
             else:
                 logger.error(f"❌ SQL files not found at {schema_path} or {indexes_path}")
         else:
             logger.info("✅ Database tables already exist.")
 
         await run_migrations(conn)
+
+        # After the migrations, so the sample data uses the latest tables and values
+        if needs_sample_data:
+            try:
+                await seed_db(conn)
+            except Exception as e:
+                logger.error(f"❌ Seeding failed: {e}")

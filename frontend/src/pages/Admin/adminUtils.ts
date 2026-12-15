@@ -99,8 +99,12 @@ export async function openProtectedFile(load: () => Promise<Blob>, fileName = 'd
 export const USER_TYPE_LABELS: Record<string, string> = {
   patient: 'Patient',
   caregiver: 'Caregiver',
-  hcp: 'Doctor',
-  org_member: 'Organization member',
-  admin: 'Admin',
-  no_role: 'No role yet',
+  healthcare_professional: 'Health worker',
+  researcher: 'Researcher',
+  student: 'Student',
+  civil_society: 'Civil society',
+  policymaker: 'Policymaker',
+  industry: 'Industry',
+  other: 'Other',
+  no_role: 'No type yet',
 };

@@ -3,6 +3,7 @@ from typing import List, Optional, Any, Dict
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from app.core.roles import is_admin, is_health_worker
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.admin_middleware import admin_required
@@ -90,7 +91,7 @@ async def search_trials(
         limit=limit,
         sort_by=sort_by,
         user_id=user_id,
-        include_drafts=bool(current_user and current_user["user_type"] == "admin"),
+        include_drafts=is_admin(current_user),
         match_conditions=match["conditions"],
         match_country=match["country"],
     )
@@ -117,8 +118,8 @@ async def get_trial_by_id(
     """
     model = ClinicalModel(conn)
     user_id = current_user["id"] if current_user else None
-    is_admin = bool(current_user and current_user["user_type"] == "admin")
-    trial = await model.get_trial_by_id(str(trial_id), user_id, include_drafts=is_admin)
+    admin = is_admin(current_user)
+    trial = await model.get_trial_by_id(str(trial_id), user_id, include_drafts=admin)
     if not trial:
         raise HTTPException(status_code=404, detail="Trial not found")
         
@@ -290,9 +291,9 @@ async def change_trial_status(
     current = await model.get_trial_status(str(trial_id))
     if current is None:
         raise HTTPException(status_code=404, detail="Trial not found")
-    if current_user.get("user_type") != "admin":
+    if not is_admin(current_user):
         is_manager = (
-            current_user.get("user_type") == "hcp"
+            is_health_worker(current_user)
             and str(await model.get_trial_manager(trial_id)) == str(current_user["id"])
             and await conn.fetchval("SELECT is_verified FROM users WHERE id = $1", current_user["id"])
         )
@@ -327,7 +328,7 @@ async def set_trial_manager(
     hcp_id = None
     if request.hcp_email:
         hcp_id = await conn.fetchval(
-            "SELECT id FROM users WHERE lower(email) = lower($1) AND user_type = 'hcp' AND is_verified",
+            "SELECT id FROM users WHERE lower(email) = lower($1) AND user_type = 'healthcare_professional' AND is_verified",
             request.hcp_email,
         )
         if not hcp_id:

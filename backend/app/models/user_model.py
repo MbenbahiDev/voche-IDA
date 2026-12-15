@@ -81,10 +81,11 @@ class UserModel(DBModel):
         """)
 
     async def complete_onboarding(self, user_id: str, user_type: Optional[str]) -> None:
-        """Save the chosen role (if the user had none) and mark onboarding as finished."""
+        """Save the chosen type (if the user had none, or was asked to choose again) and mark onboarding as finished."""
         await self.conn.execute("""
             UPDATE users SET
-                user_type = COALESCE(user_type, $2),
+                user_type = CASE WHEN user_type IS NULL OR user_type_needs_review THEN COALESCE($2, user_type) ELSE user_type END,
+                user_type_needs_review = FALSE,
                 status = CASE WHEN status = 'onboarding' THEN 'active' ELSE status END,
                 onboarding_completed_at = COALESCE(onboarding_completed_at, NOW()),
                 updated_at = NOW()

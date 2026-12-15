@@ -4,6 +4,7 @@ Phase 2 extension: composable with auth_middleware.
 """
 from fastapi import Depends, HTTPException, Request
 from app.api.middleware.auth_middleware import auth_middleware
+from app.core.roles import is_admin
 
 
 async def admin_required(
@@ -15,7 +16,7 @@ async def admin_required(
 
     Raises 403 if user is not an admin.
     """
-    if current_user.get("user_type") != "admin":
+    if not is_admin(current_user):
         raise HTTPException(
             status_code=403,
             detail="Platform admin access required",

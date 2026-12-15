@@ -25,7 +25,7 @@ async def make_user(client: AsyncClient, email: str, user_type: str = "patient",
     })
     async with PostgresDB.get_pool().acquire() as conn:
         if user_type == "admin":
-            await conn.execute("UPDATE users SET user_type = 'admin' WHERE email = $1", email)
+            await conn.execute("UPDATE users SET platform_role = 'admin' WHERE email = $1", email)
         if verified:
             await conn.execute("UPDATE users SET is_verified = TRUE WHERE email = $1", email)
         user_id = await conn.fetchval("SELECT id FROM users WHERE email = $1", email)
@@ -108,7 +108,7 @@ async def notifications_for(user, notif_type):
 async def people(client: AsyncClient, setup_test_db):
     return {
         "patient": await make_user(client, "patient@example.com"),
-        "doctor": await make_user(client, "doctor@example.com", "hcp", verified=True),
+        "doctor": await make_user(client, "doctor@example.com", "healthcare_professional", verified=True),
         "admin": await make_user(client, "admin@example.com", "admin"),
     }
 
@@ -160,12 +160,12 @@ async def test_who_can_submit_resources(client, people):
     assert (await access(people["doctor"]))["can_submit"] is True
     assert (await access(people["admin"]))["can_submit"] is True
 
-    unverified = await make_user(client, "newdoc@example.com", "hcp")
+    unverified = await make_user(client, "newdoc@example.com", "healthcare_professional")
     result = await access(unverified)
     assert result["can_submit"] is False
     assert "Verify your medical license" in result["reason"]
 
-    member = await make_user(client, "member@example.com", "org_member")
+    member = await make_user(client, "member@example.com", "industry")
     await join_organization(member, status="pending")
     assert (await access(member))["can_submit"] is False
     await join_organization(member, status="approved")
@@ -211,12 +211,12 @@ async def test_doctor_submission_waits_for_review(client, people):
     pending = (await client.get(f"{BASE}/resources/pending", headers=admin["headers"])).json()["data"]
     assert pending[0]["resource_id"] == rid
     assert pending[0]["submitter_email"] == doctor["email"]
-    assert pending[0]["submitter_type"] == "hcp"
+    assert pending[0]["submitter_type"] == "healthcare_professional"
     assert (await client.get(f"{BASE}/resources/pending", headers=doctor["headers"])).status_code == 403
 
 
 async def test_organization_member_submission_is_linked_to_their_organization(client, people):
-    member = await make_user(client, "member@example.com", "org_member")
+    member = await make_user(client, "member@example.com", "industry")
     org_id = await join_organization(member)
     res = await submit(client, member, file=None, form=resource_form(url="https://example.org/guide"))
     assert res.status_code == 201

@@ -1,5 +1,5 @@
 """
-Make an existing account a platform admin.
+Make an existing account a platform admin (platform_role 'admin'; their user type stays).
 
 Public signup cannot create admins, so an admin first signs up normally
 (for example as a patient), then someone with server access runs, from the backend folder:
@@ -15,7 +15,7 @@ from app.db.postgres import PostgresDB
 async def make_admin(conn, email: str) -> bool:
     """Give the account with this email the admin role. Returns False if no such active account."""
     user_id = await conn.fetchval("""
-        UPDATE users SET user_type = 'admin', updated_at = NOW()
+        UPDATE users SET platform_role = 'admin', updated_at = NOW()
         WHERE email = $1 AND status <> 'deleted'
         RETURNING id
     """, email)

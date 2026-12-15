@@ -62,6 +62,7 @@ export interface QueueItem {
   author_id?: string | null;
   author_name?: string | null;
   author_type?: string | null;
+  author_role?: string | null;
   author_status?: string | null;
   author_suspended_until?: string | null;
   author_history?: AuthorHistory | null;
