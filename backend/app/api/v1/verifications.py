@@ -15,8 +15,9 @@ from app.core.roles import is_security
 from app.core.trust import organisation_trust_label
 from app.models.verification_model import VerificationModel
 from app.schemas.verification import (
-    ManagedOrganisation, MyVerifications, VerificationDecision, VerificationItem, VerificationTarget,
+    CompanyGate, ManagedOrganisation, MyVerifications, VerificationDecision, VerificationItem, VerificationTarget,
 )
+from app.services.company_gate import company_status
 from app.services.storage_service import get_private_storage
 from app.services.verification_service import (
     can_open_document, content_type_for, decide_verification, submit_company, submit_organisation,
@@ -49,7 +50,12 @@ async def my_verifications(
         organisations.append(ManagedOrganisation(
             **org, trust_label=organisation_trust_label(org["verification_status"]), latest_request=latest,
         ))
-    return MyVerifications(company=company, organisations=organisations)
+    gate = None
+    if current_user.get("user_type") == "industry":
+        status = await company_status(conn, current_user)
+        gate = CompanyGate(is_industry=True, allowed=status.allowed, missing=status.missing,
+                           organisation_name=status.organisation_name)
+    return MyVerifications(company=company, company_gate=gate, organisations=organisations)
 
 
 @router.post("/organisations/{org_id}", response_model=VerificationItem, status_code=status.HTTP_201_CREATED)

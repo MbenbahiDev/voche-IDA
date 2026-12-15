@@ -46,8 +46,17 @@ export interface ManagedOrganisation {
   latest_request?: VerificationItem | null;
 }
 
+/** Whether an industry user may post Requests, reply to them and send messages. */
+export interface CompanyGate {
+  is_industry: boolean;
+  allowed: boolean;
+  missing: ('account' | 'company' | 'membership')[];
+  organisation_name?: string | null;
+}
+
 export interface MyVerifications {
   company: VerificationItem | null;
+  company_gate?: CompanyGate | null;
   organisations: ManagedOrganisation[];
 }
 

@@ -70,8 +70,8 @@ export function CompanyVerification({ submitLabel = 'Send for review', onSubmitt
     <form onSubmit={submit} className="space-y-5">
       {request && <VerificationState request={request} approvedText="" />}
       <p className="text-sm text-muted-foreground">
-        Industry accounts are checked before they can post or answer Requests and send messages.
-        Patients and caregivers can only be reached through Requests the VOCHE team has approved.
+        Tell the VOCHE team which company you represent. Industry accounts are checked before they can
+        post or answer Requests and send messages.
       </p>
       <div className="grid md:grid-cols-2 gap-4">
         <div className="space-y-2 md:col-span-2">

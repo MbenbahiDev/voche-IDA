@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CompanyVerification } from '../../components/profile/CompanyVerification';
+import { CompanyGateNotice } from '../../components/blocks/CompanyGateNotice';
 import { OrganisationVerification } from '../../components/profile/OrganisationVerification';
 import { verificationService } from '../../services/verificationService';
 import { Card } from '../../components/ui/card';
@@ -623,6 +624,7 @@ export default function PatientDashboard() {
 
           {activeTab === 'verification' && hasVerification && (
             <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+              <CompanyGateNotice showLink={false} />
               {user?.user_type === 'industry' && (
                 <Card className="p-6 border-border/60 shadow-sm">
                   <h3 className="text-lg font-bold mb-4 flex items-center gap-2">

@@ -81,7 +81,16 @@ class ManagedOrganisation(BaseModel):
     latest_request: Optional[VerificationItem] = None
 
 
+class CompanyGate(BaseModel):
+    """Whether the user may post Requests, reply to them and send messages (app/services/company_gate.py)."""
+    is_industry: bool
+    allowed: bool
+    missing: List[str] = []  # account, company, membership
+    organisation_name: Optional[str] = None
+
+
 class MyVerifications(BaseModel):
     """What the signed-in user can verify: their company account and the organisations they run."""
     company: Optional[VerificationItem] = None
+    company_gate: Optional[CompanyGate] = None  # industry accounts only
     organisations: List[ManagedOrganisation] = []
