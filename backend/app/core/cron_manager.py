@@ -161,3 +161,19 @@ cron_manager.add_job("lift_expired_suspensions", lift_expired_suspensions, inter
 from app.services.trial_sync_service import scheduled_sync  # noqa: E402  (imported here to keep cron jobs in one place)
 cron_manager.add_job("trial_sync", scheduled_sync, interval_seconds=24 * 3600)
 cron_manager.add_job("survey_reminders", survey_reminders, interval_seconds=24 * 3600)
+
+
+async def close_expired_requests():
+    """Close the Requests whose deadline has passed (the marketplace already hides them)."""
+    from app.services.request_service import close_expired_requests as close_expired
+
+    pool = PostgresDB.get_pool()
+    if not pool:
+        return
+    async with pool.acquire() as conn:
+        closed = await close_expired(conn)
+        if closed:
+            logger.info(f"Cron [close_expired_requests]: closed {closed} Request(s) past their deadline")
+
+
+cron_manager.add_job("close_expired_requests", close_expired_requests, interval_seconds=900)

@@ -441,6 +441,22 @@ CREATE INDEX IF NOT EXISTS idx_chat_conversations_user_updated ON chat_conversat
 CREATE INDEX IF NOT EXISTS idx_chat_messages_conv_created ON chat_messages(conversation_id, created_at ASC);
 
 
+-- Request marketplace (migration 012)
+CREATE INDEX IF NOT EXISTS idx_requests_status_audience ON requests(status, target_audience);
+CREATE INDEX IF NOT EXISTS idx_requests_posted_by ON requests(posted_by_user_id);
+CREATE INDEX IF NOT EXISTS idx_requests_organisation ON requests(organisation_id);
+CREATE INDEX IF NOT EXISTS idx_requests_deadline ON requests(deadline_at)
+    WHERE status IN ('open', 'responses_received', 'matched');
+CREATE INDEX IF NOT EXISTS idx_requests_place_codes ON requests USING GIN (place_codes);
+CREATE INDEX IF NOT EXISTS idx_requests_topic_ids ON requests USING GIN (topic_ids);
+CREATE INDEX IF NOT EXISTS idx_request_responses_request ON request_responses(request_id, status);
+CREATE INDEX IF NOT EXISTS idx_request_responses_responder ON request_responses(responder_user_id);
+CREATE INDEX IF NOT EXISTS idx_request_response_files_response ON request_response_files(response_id);
+CREATE INDEX IF NOT EXISTS idx_request_feedback_request ON request_feedback(request_id);
+CREATE INDEX IF NOT EXISTS idx_demand_logs_created ON marketplace_demand_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_demand_logs_request_type ON marketplace_demand_logs(request_type, event_type);
+
+
 -- ============================================================================
 -- INDEXES CREATION COMPLETE
 -- ============================================================================

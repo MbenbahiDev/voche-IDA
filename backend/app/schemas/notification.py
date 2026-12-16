@@ -45,6 +45,9 @@ class NotificationType(str, Enum):
     # Doctor licence reviews (the result for the doctor, new requests for admins)
     VERIFICATION_UPDATE = "verification_update"
 
+    # Requests: the Security check, answers, matches and deadlines
+    REQUEST_UPDATE = "request_update"
+
 
 # ── Request Schemas ──────────────────────────────────────────────────────────
 

@@ -19,6 +19,7 @@ from app.api.v1.moderation import router as moderation_router
 from app.api.v1.doctors import router as doctor_verification_router
 from app.api.v1.verifications import router as verifications_router
 from app.api.v1.files import router as files_router
+from app.api.v1.requests import router as requests_router
 from app.api.v1.clinical_observations import router as clinical_observations_router
 from app.api.v1.resources import router as resources_router
 from app.api.v1.organizations import router as organizations_router
@@ -103,6 +104,7 @@ app.include_router(moderation_router, prefix="/api/v1")
 app.include_router(doctor_verification_router, prefix="/api/v1")
 app.include_router(verifications_router, prefix="/api/v1")
 app.include_router(files_router, prefix="/api/v1")
+app.include_router(requests_router, prefix="/api/v1")
 app.include_router(clinical_observations_router, prefix="/api/v1")
 app.include_router(resources_router, prefix="/api/v1")
 app.include_router(organizations_router, prefix="/api/v1")
