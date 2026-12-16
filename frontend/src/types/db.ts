@@ -6,6 +6,7 @@
  * 2. Strict type alignment with backend constants and constraints.
  * 3. Dates and Timestamps are represented as strings (ISO 8601) for JSON serialization.
  */
+import type { ReportReason, ReportTargetType } from './blocks';
 
 // ============================================================================
 // 1. CORE ENUMS & CONSTANTS
@@ -35,10 +36,6 @@ export type CommunityType = 'disease_specific' | 'general' | 'hcp_only';
 export type ModerationLevel = 'open' | 'pre_moderated' | 'restricted';
 export type ModerationStatus = 'draft' | 'pending' | 'approved' | 'flagged' | 'hidden' | 'removed';
 export type PostType = 'question' | 'story' | 'discussion' | 'announcement';
-export type ReportTargetType = 'post' | 'comment' | 'user';
-export type ReportReason =
-  | 'misinformation' | 'harassment' | 'spam' | 'medical_advice'
-  | 'self_harm' | 'inappropriate_content' | 'other';
 export type ReportStatus = 'pending' | 'under_review' | 'actioned' | 'dismissed' | 'reviewed' | 'resolved';
 
 // Events & Resources

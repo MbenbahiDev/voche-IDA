@@ -591,7 +591,7 @@ COMMENT ON COLUMN comments.parent_comment_id IS 'NULL for top-level comments, re
 -- content_reports: User-flagged content for moderation
 -- -----------------------------------------------------------------------------
 -- Purpose: Allow users to report inappropriate content
--- Targets: Can report posts, comments, or users
+-- Targets: Any public block (post, comment, trial, request, profile...)
 -- Workflow: pending → reviewed → resolved
 -- Moderation: Tracks moderator actions and resolution
 -- -----------------------------------------------------------------------------
@@ -604,12 +604,12 @@ CREATE TABLE content_reports (
     reporter_id UUID REFERENCES users(id) ON DELETE SET NULL,
     
     -- Target
-    target_type VARCHAR(50) NOT NULL,             -- post, comment, user, resource
+    target_type VARCHAR(50) NOT NULL,             -- post, comment, user, trial... (see check_target_type)
     target_id UUID NOT NULL,
     target_content TEXT,                           -- Snapshot at report time
 
     -- Report Details
-    reason VARCHAR(100) NOT NULL,                  -- misinformation, harassment, spam, medical_advice, other, self_harm, inappropriate_content
+    reason VARCHAR(100) NOT NULL,                  -- misinformation, harassment, spam, medical_advice, side_effect, other, self_harm, inappropriate_content
     description TEXT,
     source VARCHAR(20) DEFAULT 'user',             -- user, auto_filter (no reporter)
     priority VARCHAR(20) DEFAULT 'normal',         -- normal, high, critical
@@ -627,8 +627,12 @@ CREATE TABLE content_reports (
     resolved_at TIMESTAMPTZ,
     
     -- Constraints
-    CONSTRAINT check_target_type CHECK (target_type IN ('post', 'comment', 'user', 'resource')),
-    CONSTRAINT check_report_reason CHECK (reason IN ('misinformation', 'harassment', 'spam', 'medical_advice', 'other', 'self_harm', 'inappropriate_content')),
+    CONSTRAINT check_target_type CHECK (target_type IN (
+        'post', 'comment', 'resource', 'user', 'organisation', 'trial', 'treatment', 'guide',
+        'output', 'story', 'experience_review', 'question', 'answer', 'event', 'course',
+        'funding_call', 'request', 'message', 'group'
+    )),
+    CONSTRAINT check_report_reason CHECK (reason IN ('misinformation', 'harassment', 'spam', 'medical_advice', 'other', 'self_harm', 'inappropriate_content', 'side_effect')),
     CONSTRAINT check_report_status CHECK (status IN ('pending', 'reviewed', 'resolved', 'under_review', 'actioned', 'dismissed')),
     CONSTRAINT check_report_source CHECK (source IN ('user', 'auto_filter')),
     CONSTRAINT check_report_priority CHECK (priority IN ('normal', 'high', 'critical'))
@@ -642,7 +646,7 @@ COMMENT ON COLUMN content_reports.target_content IS 'Snapshot of reported conten
 -- moderation_actions: Every moderator decision
 -- -----------------------------------------------------------------------------
 -- Purpose: Record what a moderator did, to whom and why (an author's history)
--- Actions: approve, hide or delete content; warn, suspend or ban the author
+-- Actions: approve, hide or delete content; warn, suspend or ban the author; resolve a report
 -- -----------------------------------------------------------------------------
 
 CREATE TABLE moderation_actions (
@@ -650,7 +654,7 @@ CREATE TABLE moderation_actions (
     moderator_id UUID REFERENCES users(id) ON DELETE SET NULL,
     target_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     report_id UUID REFERENCES content_reports(report_id) ON DELETE SET NULL,
-    target_type VARCHAR(20),                       -- post, comment
+    target_type VARCHAR(20),                       -- same values as content_reports.target_type
     target_id UUID,
     action_type VARCHAR(30) NOT NULL,
     reason TEXT,
@@ -659,7 +663,7 @@ CREATE TABLE moderation_actions (
 
     CONSTRAINT check_moderation_action_type CHECK (action_type IN (
         'approve_content', 'hide_content', 'delete_content',
-        'warn_user', 'suspend_user', 'ban_user'
+        'warn_user', 'suspend_user', 'ban_user', 'resolve_report'
     ))
 );
 

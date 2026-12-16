@@ -794,69 +794,7 @@ class CommunityModel(DBModel):
             return self._record_to_dict(row)
 
     # ------------------------------------------------------------------
-    # 9. REPORT CONTENT
-    # ------------------------------------------------------------------
-    async def create_content_report(
-        self, reporter_id: str, payload: Dict[str, Any], community_id: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """Raises LookupError if the content doesn't exist and ValueError for a repeat report."""
-        target_type = payload["target_type"]
-        target_id = str(payload["target_id"])
-        reason = payload["reason"]
-        description = payload.get("description")
-
-        # The reported post or comment must exist in this community; keep a snapshot of it
-        target = await ModerationModel(self.conn).get_target(target_type, target_id)
-        if (
-            not target
-            or target["is_deleted"]
-            or (community_id and str(target["community_id"]) != str(community_id))
-        ):
-            raise LookupError(f"{target_type.capitalize()} not found")
-        target_content = target["content"]
-        priority = "critical" if reason == "self_harm" else "normal"
-
-        async with self.conn.transaction():
-            # Check for existing report by this user on this target
-            existing = await self.conn.fetchval(
-                """
-                SELECT report_id FROM content_reports
-                WHERE reporter_id = $1 AND target_type = $2 AND target_id = $3
-                """,
-                reporter_id,
-                target_type,
-                target_id,
-            )
-            if existing:
-                raise ValueError("You have already reported this content")
-
-            query = """
-                INSERT INTO content_reports (
-                    reporter_id, target_type, target_id, target_content,
-                    reason, description, status, source, priority, created_at
-                )
-                VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'user', $7, NOW())
-                RETURNING report_id, reporter_id, target_type, target_id,
-                          reason, status, priority, created_at
-            """
-            row = await self.conn.fetchrow(
-                query,
-                reporter_id,
-                target_type,
-                target_id,
-                target_content,
-                reason,
-                description,
-                priority,
-            )
-
-            # Reports from 3 different users hide the content until a moderator reviews it
-            await ModerationModel(self.conn).flag_if_reported_enough(target_type, target_id)
-
-        return self._record_to_dict(row)
-
-    # ------------------------------------------------------------------
-    # 10. ADMIN: LIST REPORTS
+    # 9. ADMIN: LIST REPORTS
     # ------------------------------------------------------------------
     async def list_reports(
         self,
@@ -905,7 +843,7 @@ class CommunityModel(DBModel):
         }
 
     # ------------------------------------------------------------------
-    # 11. ADMIN: RESOLVE REPORT
+    # 10. ADMIN: RESOLVE REPORT
     # ------------------------------------------------------------------
     async def resolve_report(
         self,
@@ -939,7 +877,7 @@ class CommunityModel(DBModel):
         return self._record_to_dict(row)
 
     # ------------------------------------------------------------------
-    # 12. ADMIN: DELETE REPORT
+    # 11. ADMIN: DELETE REPORT
     # ------------------------------------------------------------------
     async def delete_report(self, report_id: str) -> bool:
         result = await self.conn.execute(

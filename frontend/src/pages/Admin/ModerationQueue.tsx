@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, Ban, Bot, CheckCircle2, ExternalLink, EyeOff, Flag, MessageSquare, ShieldCheck, Trash2, UserX,
+  AlertTriangle, Ban, Bot, CheckCheck, CheckCircle2, ExternalLink, EyeOff, Flag, MessageSquare, ShieldCheck, Trash2, UserX,
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
@@ -12,6 +12,7 @@ import { useErrorHandler } from '../../hooks/useErrorHandler';
 import {
   moderationService, type ModerationAction, type QueueFilters, type QueueItem, type ReportPriority,
 } from '../../services/moderationService';
+import { REPORT_TARGET_NAMES, type ReportTargetType } from '../../types/blocks';
 import { DecisionDialog, EmptyState, LoadingCards, Pager, ToneBadge, type DecisionConfig } from './AdminParts';
 import { formatDate, timeAgo, useDialogClasses, USER_TYPE_LABELS, type Tone } from './adminUtils';
 
@@ -22,6 +23,7 @@ const REASONS: Record<string, string> = {
   spam: 'Spam',
   inappropriate_content: 'Inappropriate content',
   medical_advice: 'Unsafe medical advice',
+  side_effect: 'Side effect',
   other: 'Other',
 };
 
@@ -42,6 +44,7 @@ const DECISION_LABELS: Record<string, string> = {
   warn_user: 'Author warned',
   suspend_user: 'Author suspended',
   ban_user: 'Author banned',
+  resolve_report: 'Resolved',
 };
 
 const DECISIONS: Record<ModerationAction, DecisionConfig> = {
@@ -89,7 +92,39 @@ const DECISIONS: Record<ModerationAction, DecisionConfig> = {
     reason: 'required',
     offerRemoveContent: true,
   },
+  resolve_report: {
+    title: 'Resolve this report?',
+    description: 'The report was right and has been dealt with. Every open report on this content is closed.',
+    confirmLabel: 'Resolve',
+    reason: 'required',
+    reasonHint: 'What was done about it',
+  },
 };
+
+// Posts and replies can be hidden or deleted here; other content is only reviewed
+const DISMISS: DecisionConfig = {
+  title: 'Dismiss this report?',
+  description: 'Nothing is wrong with the content. Every open report on it is closed.',
+  confirmLabel: 'Dismiss',
+  reason: 'optional',
+};
+
+const canBeRemoved = (item: QueueItem) => item.target_type === 'post' || item.target_type === 'comment';
+
+function decisionConfig(item: QueueItem, action: ModerationAction): DecisionConfig {
+  if (canBeRemoved(item)) return DECISIONS[action];
+  return action === 'approve_content' ? DISMISS : { ...DECISIONS[action], offerRemoveContent: false };
+}
+
+const CONTENT_FILTERS: { value: ReportTargetType; label: string }[] = [
+  { value: 'post', label: 'Posts' },
+  { value: 'comment', label: 'Replies' },
+  { value: 'trial', label: 'Trials' },
+  { value: 'event', label: 'Events' },
+  { value: 'resource', label: 'Resources' },
+  { value: 'user', label: 'Profiles' },
+  { value: 'organisation', label: 'Organisations' },
+];
 
 const ALL = 'all';
 
@@ -108,7 +143,7 @@ export default function ModerationQueue() {
     page,
     limit: 10,
     ...(priority !== ALL && { priority: priority as ReportPriority }),
-    ...(targetType !== ALL && { target_type: targetType as 'post' | 'comment' }),
+    ...(targetType !== ALL && { target_type: targetType as ReportTargetType }),
   };
   const queue = useQuery({
     queryKey: ['admin', 'moderation', filters],
@@ -124,8 +159,9 @@ export default function ModerationQueue() {
       ...(action === 'suspend_user' && { duration_hours: durationHours }),
       ...(removeContent && { remove_content: true }),
     }),
-    onSuccess: (_, { action }) => {
-      toast.success(`${DECISION_LABELS[action]}. The author has been notified.`);
+    onSuccess: (_, { item, action }) => {
+      const authorTold = canBeRemoved(item) || ['warn_user', 'suspend_user', 'ban_user'].includes(action);
+      toast.success(authorTold ? `${DECISION_LABELS[action]}. The author has been notified.` : 'Report closed.');
       setPendingDecision(null);
       queryClient.invalidateQueries({ queryKey: ['admin'] });
     },
@@ -166,8 +202,9 @@ export default function ModerationQueue() {
           <SelectTrigger className="w-[150px]" aria-label="Content type"><SelectValue /></SelectTrigger>
           <SelectContent className={classes.menu}>
             <SelectItem value={ALL} className={`cursor-pointer ${classes.option}`}>All content</SelectItem>
-            <SelectItem value="post" className={`cursor-pointer ${classes.option}`}>Posts</SelectItem>
-            <SelectItem value="comment" className={`cursor-pointer ${classes.option}`}>Replies</SelectItem>
+            {CONTENT_FILTERS.map(({ value, label }) => (
+              <SelectItem key={value} value={value} className={`cursor-pointer ${classes.option}`}>{label}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
         {queue.data && (
@@ -201,7 +238,7 @@ export default function ModerationQueue() {
       )}
 
       <DecisionDialog
-        config={pendingDecision ? DECISIONS[pendingDecision.action] : null}
+        config={pendingDecision ? decisionConfig(pendingDecision.item, pendingDecision.action) : null}
         pending={decide.isPending}
         onCancel={() => setPendingDecision(null)}
         onConfirm={(values) => pendingDecision && decide.mutate({ item: pendingDecision.item, action: pendingDecision.action, ...values })}
@@ -216,7 +253,9 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
   const editedSinceReport = !!item.reported_content && !!item.current_content && item.reported_content !== item.current_content;
   const contentStatus = item.content_deleted ? CONTENT_STATUS.removed : item.content_status ? CONTENT_STATUS[item.content_status] : null;
   const history = item.author_history;
-  const postLink = item.post_id && item.community_id ? `/community/${item.community_id}/posts/${item.post_id}` : null;
+  const link = item.post_id && item.community_id ? `/community/${item.community_id}/posts/${item.post_id}` : item.target_link;
+  const title = item.post_title ?? item.target_title;
+  const typeName = REPORT_TARGET_NAMES[item.target_type] ?? item.target_type;
   const authorIsAdmin = item.author_type === 'admin';
 
   return (
@@ -244,8 +283,8 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <MessageSquare size={14} className="text-muted-foreground" />
           <span className="font-medium">
-            {item.target_type === 'post' ? 'Post' : item.target_type === 'comment' ? 'Reply' : item.target_type}
-            {item.post_title && <>{item.target_type === 'comment' ? ' on ' : ': '}<span className="italic">{item.post_title}</span></>}
+            {typeName[0].toUpperCase() + typeName.slice(1)}
+            {title && <>{item.target_type === 'comment' ? ' on ' : ': '}<span className="italic">{title}</span></>}
           </span>
           {contentStatus && <ToneBadge tone={contentStatus.tone}>{contentStatus.label}</ToneBadge>}
           {!!item.moderation_score && item.moderation_score > 0 && (
@@ -255,7 +294,7 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
           )}
         </div>
         {content
-          ? <p className="text-sm whitespace-pre-wrap break-words max-h-48 overflow-y-auto">{content}</p>
+          ? content !== title && <p className="text-sm whitespace-pre-wrap break-words max-h-48 overflow-y-auto">{content}</p>
           : <p className="text-sm text-muted-foreground">The content is no longer available.</p>}
         {editedSinceReport && (
           <details className="text-xs text-muted-foreground">
@@ -266,9 +305,9 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
         {item.flagged_reason && item.flagged_reason !== item.description && (
           <p className="text-xs text-muted-foreground">{item.flagged_reason}</p>
         )}
-        {postLink && (
-          <Link to={postLink} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-medium text-primary-color hover:underline">
-            Open in the community <ExternalLink size={12} />
+        {link && (
+          <Link to={link} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-medium text-primary-color hover:underline">
+            {canBeRemoved(item) ? 'Open in the community' : `Open the ${typeName}`} <ExternalLink size={12} />
           </Link>
         )}
       </div>
@@ -300,14 +339,22 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
       {isOpen ? (
         <div className="flex flex-wrap gap-2 pt-1">
           <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onDecide('approve_content')}>
-            <CheckCircle2 size={14} /> Approve
+            <CheckCircle2 size={14} /> {canBeRemoved(item) ? 'Approve' : 'Dismiss'}
           </Button>
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onDecide('hide_content')}>
-            <EyeOff size={14} /> Hide
-          </Button>
-          <Button size="sm" variant="outline" className="gap-1.5 text-destructive" onClick={() => onDecide('delete_content')}>
-            <Trash2 size={14} /> Delete
-          </Button>
+          {canBeRemoved(item) ? (
+            <>
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onDecide('hide_content')}>
+                <EyeOff size={14} /> Hide
+              </Button>
+              <Button size="sm" variant="outline" className="gap-1.5 text-destructive" onClick={() => onDecide('delete_content')}>
+                <Trash2 size={14} /> Delete
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onDecide('resolve_report')}>
+              <CheckCheck size={14} /> Resolve
+            </Button>
+          )}
           {!authorIsAdmin && item.author_id && (
             <>
               <span className="w-px bg-[hsl(var(--border))] mx-1" aria-hidden />
@@ -325,7 +372,7 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
         </div>
       ) : (
         <p className="text-sm text-muted-foreground border-t border-[hsl(var(--border))] pt-3">
-          <span className="font-medium text-foreground">{DECISION_LABELS[item.action_taken ?? ''] ?? item.status}</span>
+          <span className="font-medium text-foreground">{item.action_taken === 'approve_content' && !canBeRemoved(item) ? 'Dismissed' : DECISION_LABELS[item.action_taken ?? ''] ?? item.status}</span>
           {item.moderator_name && <> by {item.moderator_name}</>}
           {item.resolved_at && <> on {formatDate(item.resolved_at)}</>}
           {item.resolution_notes && <>: {item.resolution_notes}</>}

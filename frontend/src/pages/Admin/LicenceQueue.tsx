@@ -14,7 +14,7 @@ type Decision = 'approve' | 'reject';
 const DECISIONS: Record<Decision, DecisionConfig> = {
   approve: {
     title: 'Approve this licence?',
-    description: 'The doctor gets the Verified HCP badge and can share resources. They are told by notification and email.',
+    description: 'The doctor gets the Verified health worker badge and can share resources. They are told by notification and email.',
     confirmLabel: 'Approve licence',
     reason: 'none',
   },

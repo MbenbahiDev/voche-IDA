@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.core import moderation_rules as rules
-from app.models.moderation_model import ModerationModel, OPEN_REPORT_STATUSES
+from app.models.moderation_model import ModerationModel, OPEN_REPORT_STATUSES, REPORTABLE
 from app.schemas.notification import NotificationType
 from app.services.audit_service import AuditService
 from app.services.notification_service import NotificationService
@@ -130,9 +130,12 @@ CONTENT_STATUS_FOR_ACTION = {
 }
 VISIBLE = "approved"
 
+# Reports that can't wait their turn in the queue
+REPORT_PRIORITY = {"self_harm": "critical", "side_effect": "high"}
+
 
 class ModerationError(Exception):
-    """A decision that can't be applied. status_code is the HTTP status to return."""
+    """A report or decision that can't be applied. status_code is the HTTP status to return."""
 
     def __init__(self, status_code: int, code: str, message: str):
         super().__init__(message)
@@ -145,6 +148,52 @@ class ModerationService:
     def __init__(self, conn):
         self.conn = conn
         self.model = ModerationModel(conn)
+
+    async def report(
+        self,
+        reporter_id: str,
+        target_type: str,
+        target_id: str,
+        reason: str,
+        description: Optional[str] = None,
+        community_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Send any content to the moderation queue. community_id: the post or comment must be in it."""
+        content_target = target_type in ("post", "comment")
+        if not content_target and target_type not in REPORTABLE:
+            raise ModerationError(
+                400, "NOT_REPORTABLE", f"This type of content can't be reported yet: {target_type}"
+            )
+
+        target = await self.model.get_target(target_type, target_id)
+        if content_target:
+            found = target and not target["is_deleted"] and (
+                not community_id or str(target["community_id"]) == str(community_id)
+            )
+        else:
+            found = target and target["visible"]
+        if not found:
+            raise ModerationError(404, "NOT_FOUND", f"{target_type.replace('_', ' ').capitalize()} not found")
+        if target_type == "user" and str(target_id) == str(reporter_id):
+            raise ModerationError(400, "OWN_ACCOUNT", "You can't report your own account")
+
+        async with self.conn.transaction():
+            if await self.model.has_reported(reporter_id, target_type, target_id):
+                raise ModerationError(409, "CONFLICT", "You have already reported this content")
+            report = await self.model.save_user_report(
+                reporter_id=reporter_id,
+                target_type=target_type,
+                target_id=target_id,
+                content=target["content"] or target["title"],
+                reason=reason,
+                description=description,
+                priority=REPORT_PRIORITY.get(reason, "normal"),
+            )
+            # Reports from 3 different users hide a post or comment until a moderator reviews it
+            await self.model.flag_if_reported_enough(target_type, target_id)
+
+        await alert_admins_if_urgent(self.conn, report)
+        return report
 
     async def queue(self, **filters) -> Dict[str, Any]:
         return await self.model.list_queue(**filters)
@@ -176,6 +225,8 @@ class ModerationService:
 
             if action in CONTENT_STATUS_FOR_ACTION and action != "approve_content" and not content_target:
                 raise ModerationError(400, "NO_CONTENT", "This report has no post or comment to act on")
+            if action == "resolve_report" and content_target:
+                raise ModerationError(400, "NOT_ALLOWED", "Approve, hide or delete a post or comment instead")
             if remove_content and not content_target:
                 raise ModerationError(400, "NO_CONTENT", "This report has no post or comment to remove")
 
@@ -216,7 +267,7 @@ class ModerationService:
             report_status = "dismissed" if action == "approve_content" else "actioned"
             closed = await self.model.close_reports(
                 report, report_status, moderator_id, action, reason,
-                whole_target=content_target or report["target_type"] == "user",
+                whole_target=target is not None or report["target_type"] == "user",
             )
 
             # 4. The record
@@ -337,7 +388,7 @@ class ModerationService:
 
 async def alert_admins_if_urgent(conn, report: Optional[Dict[str, Any]]) -> None:
     """A report that may concern self-harm can't wait until someone opens the queue:
-    every admin is notified, once per post or comment while its reports are open."""
+    every admin is notified, once per reported content while its reports are open."""
     if not report or report.get("priority") != "critical":
         return
     try:
@@ -350,10 +401,10 @@ async def alert_admins_if_urgent(conn, report: Optional[Dict[str, Any]]) -> None
             report["target_type"], report["target_id"], list(OPEN_REPORT_STATUSES),
         )
         if open_critical and open_critical > 1:
-            return  # admins were already told about this post or comment
+            return  # admins were already told about this content
         await NotificationService(conn).notify_admins(NotificationType.MODERATION_ACTION, {
             "title": "Urgent report: possible self-harm",
-            "message": "A post or reply may mention self-harm. Please review it in the moderation queue.",
+            "message": "Reported content may mention self-harm. Please review it in the moderation queue.",
             "link": "/admin?tab=moderation",
         })
     except Exception as e:  # noqa: BLE001

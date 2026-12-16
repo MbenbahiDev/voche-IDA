@@ -1,5 +1,6 @@
 import { apiClient } from '../lib/apiClient';
 import { MODERATION } from '../lib/api';
+import type { ReportReason, ReportTargetType } from '../types/blocks';
 
 export type ModerationAction =
   | 'approve_content'
@@ -7,9 +8,17 @@ export type ModerationAction =
   | 'delete_content'
   | 'warn_user'
   | 'suspend_user'
-  | 'ban_user';
+  | 'ban_user'
+  | 'resolve_report';
 
 export type ReportPriority = 'normal' | 'high' | 'critical';
+
+export interface ReportPayload {
+  target_type: ReportTargetType;
+  target_id: string;
+  reason: ReportReason;
+  description?: string;
+}
 
 export interface AuthorHistory {
   warnings: number;
@@ -24,8 +33,11 @@ export interface AuthorHistory {
 /** One report in the moderation queue, with the reported content and its author. */
 export interface QueueItem {
   report_id: string;
-  target_type: 'post' | 'comment' | 'user' | 'resource';
+  target_type: ReportTargetType;
   target_id: string;
+  /** For content that isn't a post or reply */
+  target_title?: string | null;
+  target_link?: string | null;
   reason: string;
   description?: string | null;
   source: 'user' | 'auto_filter';
@@ -63,7 +75,7 @@ export interface QueuePage {
 export interface QueueFilters {
   status?: 'open' | 'closed';
   priority?: ReportPriority;
-  target_type?: 'post' | 'comment';
+  target_type?: ReportTargetType;
   page?: number;
   limit?: number;
 }
@@ -76,6 +88,11 @@ export interface DecideRequest {
 }
 
 export const moderationService = {
+  /** Report any content (signed-in users). */
+  report: async (payload: ReportPayload): Promise<void> => {
+    await apiClient.post(MODERATION.REPORT, payload);
+  },
+
   /** Reports to review, most urgent first (admins only). */
   getQueue: async (filters: QueueFilters = {}): Promise<QueuePage> => {
     const response = await apiClient.get(MODERATION.QUEUE, { params: filters });

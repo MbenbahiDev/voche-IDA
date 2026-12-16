@@ -1,9 +1,10 @@
-import { BadgeCheck, Clock, EyeOff } from 'lucide-react';
+import { Clock, EyeOff } from 'lucide-react';
 import { Badge } from '../ui/badge';
+import { TrustBadge } from '../blocks/TrustBadge';
 import { useTheme } from '../../contexts/ThemeContext';
 import type { ModerationStatus } from '../../types/db';
 
-type Tone = 'amber' | 'red' | 'sky';
+type Tone = 'amber' | 'red';
 
 const STATUS_LABELS: Partial<Record<ModerationStatus, { label: string; hint: string; tone: Tone }>> = {
   pending: {
@@ -29,10 +30,6 @@ const TONES: Record<Tone, { light: string; dark: string }> = {
   red: {
     light: 'bg-red-100 text-red-800 border-red-300',
     dark: 'bg-red-500/15 text-red-300 border-red-500/40',
-  },
-  sky: {
-    light: 'bg-sky-100 text-sky-800 border-sky-300',
-    dark: 'bg-sky-500/15 text-sky-300 border-sky-500/40',
   },
 };
 
@@ -65,16 +62,5 @@ export function moderationHint(status?: ModerationStatus | null): string | null 
  * Next to the name of a doctor whose medical license an admin has approved.
  */
 export function VerifiedHcpBadge({ show }: { show?: boolean }) {
-  const toneClass = useToneClass('sky');
-  if (!show) return null;
-  return (
-    <Badge
-      variant="outline"
-      title="Healthcare professional with a verified medical license"
-      className={`gap-1 text-[10px] py-0 px-2 font-semibold ${toneClass}`}
-    >
-      <BadgeCheck size={11} aria-hidden="true" />
-      Verified HCP
-    </Badge>
-  );
+  return show ? <TrustBadge label="verified_health_worker" /> : null;
 }

@@ -1,3 +1,5 @@
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -13,6 +15,62 @@ USER_REPORTS_TO_FLAG = 3
 _TABLES = {
     "post": ("forum_posts", "post_id"),
     "comment": ("comments", "comment_id"),
+}
+
+
+@dataclass(frozen=True)
+class Reportable:
+    """How to find one type of content that can be reported.
+
+    sql takes a list of ids ($1) and returns: target_id, author_id, title, content and
+    visible (can members see it? only visible content can be reported).
+    link is its page in the app, with {id} in it."""
+    sql: str
+    link: Optional[str] = None
+
+
+# Posts and comments are handled separately: moderators can hide and delete them.
+# To make a new type reportable, add it here (its name is already in ReportTargetType).
+REPORTABLE: Dict[str, Reportable] = {
+    "user": Reportable(
+        """
+        SELECT u.id AS target_id, u.id AS author_id, u.display_name AS title, up.bio AS content,
+               u.status = 'active' AS visible
+        FROM users u LEFT JOIN user_profiles up ON up.user_id = u.id
+        WHERE u.id = ANY($1::uuid[])
+        """
+    ),
+    "organisation": Reportable(
+        """
+        SELECT org_id AS target_id, NULL::uuid AS author_id, org_name AS title,
+               description AS content, TRUE AS visible
+        FROM organizations WHERE org_id = ANY($1::uuid[])
+        """
+    ),
+    "trial": Reportable(
+        """
+        SELECT trial_id AS target_id, NULL::uuid AS author_id, title, summary AS content,
+               status <> 'Draft' AS visible
+        FROM clinical_trials WHERE trial_id = ANY($1::uuid[])
+        """,
+        link="/trials/{id}",
+    ),
+    "event": Reportable(
+        """
+        SELECT event_id AS target_id, created_by AS author_id, title, description AS content,
+               approval_status = 'approved' AS visible
+        FROM events WHERE event_id = ANY($1::uuid[])
+        """,
+        link="/events/{id}",
+    ),
+    "resource": Reportable(
+        """
+        SELECT resource_id AS target_id, submitted_by AS author_id, title, description AS content,
+               approval_status = 'approved' AS visible
+        FROM resources WHERE resource_id = ANY($1::uuid[])
+        """,
+        link="/resources/{id}",
+    ),
 }
 
 
@@ -69,6 +127,44 @@ class ModerationModel(DBModel):
         }
 
     # ------------------------------------------------------------------
+    # Reports sent by users
+    # ------------------------------------------------------------------
+    async def has_reported(self, reporter_id: str, target_type: str, target_id: str) -> bool:
+        return await self.conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM content_reports
+                WHERE reporter_id = $1 AND target_type = $2 AND target_id = $3
+            )
+            """,
+            reporter_id, target_type, target_id,
+        )
+
+    async def save_user_report(
+        self,
+        reporter_id: str,
+        target_type: str,
+        target_id: str,
+        content: Optional[str],
+        reason: str,
+        description: Optional[str],
+        priority: str,
+    ) -> Dict[str, Any]:
+        row = await self.conn.fetchrow(
+            """
+            INSERT INTO content_reports (
+                reporter_id, target_type, target_id, target_content,
+                reason, description, status, source, priority, created_at
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'user', $7, NOW())
+            RETURNING report_id, reporter_id, target_type, target_id,
+                      reason, status, priority, created_at
+            """,
+            reporter_id, target_type, target_id, content, reason, description, priority,
+        )
+        return self._record_to_dict(row)
+
+    # ------------------------------------------------------------------
     # User reports: flag content once enough different users report it
     # ------------------------------------------------------------------
     async def flag_if_reported_enough(self, target_type: str, target_id: str) -> bool:
@@ -119,7 +215,7 @@ class ModerationModel(DBModel):
         return self._record_to_dict(row) if row else None
 
     async def get_target(self, target_type: str, target_id: str) -> Optional[Dict[str, Any]]:
-        """The reported post or comment, with its author and where it lives."""
+        """The reported content with its author (and, for a post or comment, where it lives)."""
         if target_type == "post":
             row = await self.conn.fetchrow(
                 """
@@ -140,8 +236,16 @@ class ModerationModel(DBModel):
                 target_id,
             )
         else:
-            return None
+            return (await self._find_targets(target_type, [target_id])).get(str(target_id))
         return self._record_to_dict(row) if row else None
+
+    async def _find_targets(self, target_type: str, ids: List[Any]) -> Dict[str, Dict[str, Any]]:
+        """Reported content of one REPORTABLE type, by id."""
+        kind = REPORTABLE.get(target_type)
+        if not kind:
+            return {}
+        rows = await self.conn.fetch(kind.sql, [str(i) for i in ids])
+        return {str(row["target_id"]): self._record_to_dict(row) for row in rows}
 
     async def get_user(self, user_id: str) -> Optional[Dict[str, Any]]:
         row = await self.conn.fetchrow(
@@ -324,6 +428,7 @@ class ModerationModel(DBModel):
             *params,
         )
         items = self._records_to_list(rows)
+        await self._add_target_details(items)
 
         history = await self.author_history([i["author_id"] for i in items if i["author_id"]])
         for item in items:
@@ -339,8 +444,43 @@ class ModerationModel(DBModel):
             },
         }
 
+    async def _add_target_details(self, items: List[Dict[str, Any]]) -> None:
+        """Title, link, content and author of reported content that isn't a post or comment."""
+        by_type: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for item in items:
+            if item["target_type"] in REPORTABLE:
+                by_type[item["target_type"]].append(item)
+
+        for target_type, group in by_type.items():
+            targets = await self._find_targets(target_type, [i["target_id"] for i in group])
+            link = REPORTABLE[target_type].link
+            for item in group:
+                target = targets.get(str(item["target_id"]))
+                if not target:
+                    continue
+                item["target_title"] = target["title"]
+                item["target_link"] = link.format(id=item["target_id"]) if link else None
+                item["current_content"] = target["content"]
+                item["author_id"] = target["author_id"]
+
+        unknown = {i["author_id"] for i in items if i["author_id"] and not i["author_name"]}
+        if not unknown:
+            return
+        users = await self.conn.fetch(
+            "SELECT id, display_name, user_type, status, suspended_until FROM users WHERE id = ANY($1::uuid[])",
+            list(unknown),
+        )
+        authors = {u["id"]: u for u in users}
+        for item in items:
+            author = authors.get(item["author_id"])
+            if author:
+                item["author_name"] = author["display_name"]
+                item["author_type"] = author["user_type"]
+                item["author_status"] = author["status"]
+                item["author_suspended_until"] = author["suspended_until"]
+
     async def author_history(self, author_ids: List[Any]) -> Dict[Any, Dict[str, Any]]:
-        """Past moderator actions against each author, and reports made about their content."""
+        """Past moderator actions against each author, and reports about their posts, replies and profile."""
         ids = list({str(a) for a in author_ids})
         if not ids:
             return {}
@@ -360,13 +500,14 @@ class ModerationModel(DBModel):
         )
         reports = await self.conn.fetch(
             """
-            SELECT COALESCE(p.user_id, c.user_id) AS author_id,
+            SELECT COALESCE(p.user_id, c.user_id, u.id) AS author_id,
                    COUNT(*) AS reports_received,
                    COUNT(*) FILTER (WHERE cr.status = 'actioned') AS reports_upheld
             FROM content_reports cr
             LEFT JOIN forum_posts p ON cr.target_type = 'post' AND p.post_id = cr.target_id
             LEFT JOIN comments c ON cr.target_type = 'comment' AND c.comment_id = cr.target_id
-            WHERE COALESCE(p.user_id, c.user_id) = ANY($1::uuid[])
+            LEFT JOIN users u ON cr.target_type = 'user' AND u.id = cr.target_id
+            WHERE COALESCE(p.user_id, c.user_id, u.id) = ANY($1::uuid[])
             GROUP BY 1
             """,
             ids,

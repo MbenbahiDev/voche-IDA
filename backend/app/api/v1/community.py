@@ -7,7 +7,7 @@ from app.api.dependencies.connections import get_connection
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
 from app.models.community_model import CommunityModel, can_view_content
 from app.models.user_model import UserModel
-from app.services.moderation_service import alert_admins_if_urgent
+from app.services.moderation_service import ModerationError, ModerationService
 from app.schemas.community import (
     CommunityListResponse,
     CommunityResponse,
@@ -695,6 +695,7 @@ async def unlike_reply(
     "/{community_id}/report",
     response_model=ReportResponse,
     status_code=status.HTTP_201_CREATED,
+    deprecated=True,
 )
 async def report_content(
     community_id: UUID,
@@ -702,60 +703,18 @@ async def report_content(
     conn=Depends(get_connection),
     current_user: dict = Depends(auth_middleware),
 ):
-    """Report content within a community. Auth required."""
-    model = CommunityModel(conn)
-    redis_key = f"report:{current_user['id']}:{request.target_id}"
-    redis = None
-    
+    """Replaced by POST /moderation/reports, which accepts any content. Kept until every page uses it."""
     try:
-        from app.db.redis import get_redis_client
-        redis = await get_redis_client()
-        if redis:
-            is_reported = await redis.get(redis_key)
-            if is_reported:
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "success": False,
-                        "error": {"code": "CONFLICT", "message": "You have already reported this content"},
-                    },
-                )
-    except HTTPException:
-        raise
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning(f"Redis check failed in report_content: {e}")
-
-    try:
-        report = await model.create_content_report(
-            reporter_id=current_user["id"],
-            payload=request.model_dump(),
+        return await ModerationService(conn).report(
+            reporter_id=str(current_user["id"]),
+            target_type=request.target_type.value,
+            target_id=str(request.target_id),
+            reason=request.reason.value,
+            description=request.description,
             community_id=str(community_id),
         )
-        await alert_admins_if_urgent(conn, report)
-
-        # Save to redis to prevent duplicates (24 hours expiration)
-        if redis:
-            try:
-                await redis.setex(redis_key, 86400, "1")
-            except Exception as re:
-                import logging
-                logging.getLogger(__name__).warning(f"Failed to cache report in Redis: {re}")
-                
-        return report
-    except LookupError as e:
+    except ModerationError as e:
         raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {"code": "NOT_FOUND", "message": str(e)},
-            },
-        )
-    except ValueError as e:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "success": False,
-                "error": {"code": "CONFLICT", "message": str(e)},
-            },
+            status_code=e.status_code,
+            detail={"success": False, "error": {"code": e.code, "message": e.message}},
         )

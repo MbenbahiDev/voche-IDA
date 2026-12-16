@@ -527,7 +527,6 @@ export default function PostDetail() {
       </div>
 
       <ReportModal
-        communityId={communityId ?? ''}
         target={reportTarget}
         onClose={() => setReportTarget(null)}
         onReported={(target) => setReportedItems(prev => [...prev, target.id])}

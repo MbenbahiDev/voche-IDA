@@ -5,6 +5,45 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.community import ReportReason
+
+
+class ReportTargetType(str, Enum):
+    """Everything a report can be about. Types whose tables don't exist yet are refused until
+    they are added to REPORTABLE in app/models/moderation_model.py."""
+    # Today's content
+    post = "post"
+    comment = "comment"
+    resource = "resource"
+    # People and organisations
+    user = "user"
+    organisation = "organisation"
+    # Knowledge
+    trial = "trial"
+    treatment = "treatment"
+    guide = "guide"
+    output = "output"
+    # Voices
+    story = "story"
+    experience_review = "experience_review"
+    question = "question"
+    answer = "answer"
+    # Activity and marketplace
+    event = "event"
+    course = "course"
+    funding_call = "funding_call"
+    request = "request"
+    # Messaging and groups
+    message = "message"
+    group = "group"
+
+
+class CreateReportRequest(BaseModel):
+    target_type: ReportTargetType
+    target_id: UUID
+    reason: ReportReason
+    description: Optional[str] = Field(None, max_length=2000)
+
 
 class ModerationActionType(str, Enum):
     approve_content = "approve_content"   # the content is fine: publish it, dismiss the reports
@@ -13,6 +52,7 @@ class ModerationActionType(str, Enum):
     warn_user = "warn_user"               # notify the author
     suspend_user = "suspend_user"         # suspend the author for duration_hours
     ban_user = "ban_user"                 # suspend the author with no end date
+    resolve_report = "resolve_report"     # the report was right and was dealt with (not for posts and comments)
 
 
 class QueueStatus(str, Enum):
@@ -51,6 +91,8 @@ class DecideRequest(BaseModel):
         }
         if self.action in user_actions and not (self.reason and self.reason.strip()):
             raise ValueError("A reason is required to warn, suspend or ban a user")
+        if self.action == ModerationActionType.resolve_report and not (self.reason and self.reason.strip()):
+            raise ValueError("Say what was done to resolve the report")
         if self.action == ModerationActionType.suspend_user and not self.duration_hours:
             raise ValueError("duration_hours is required to suspend a user")
         if self.action != ModerationActionType.suspend_user and self.duration_hours:
@@ -92,6 +134,8 @@ class QueueItem(BaseModel):
     moderator_name: Optional[str] = None
 
     # The reported content, then and now
+    target_title: Optional[str] = None
+    target_link: Optional[str] = None
     reported_content: Optional[str] = None
     current_content: Optional[str] = None
     post_id: Optional[UUID] = None

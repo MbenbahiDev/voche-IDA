@@ -21,6 +21,20 @@
   .badge-outline  { border-color: hsl(var(--primary) / 0.3); color: hsl(var(--primary)); }
   .badge-soft     { background-color: hsl(var(--primary) / 0.1); color: hsl(var(--primary)); }
  
+  /* Trust badges (docs/contracts/shared-blocks.md). Text has at least 4.5:1 contrast in both modes. */
+  .trust-teal   { background-color: #e3f5f3; color: #0b7a73; }
+  .trust-blue   { background-color: #e6f3ff; color: #0066cc; }
+  .trust-coral  { background-color: #fdede8; color: #c2410c; }
+  .trust-purple { background-color: #efe9fa; color: #6332b5; }
+  .trust-amber  { background-color: #fef3c7; color: #92400e; }
+  .trust-grey   { background-color: #eeeff4; color: #55546e; }
+  .dark .trust-teal   { background-color: #0f3336; color: #7fddd4; }
+  .dark .trust-blue   { background-color: #102c4d; color: #8ccbff; }
+  .dark .trust-coral  { background-color: #43231d; color: #ffb4a0; }
+  .dark .trust-purple { background-color: #2e2152; color: #cdb8f8; }
+  .dark .trust-amber  { background-color: #3d2c0b; color: #fcd34d; }
+  .dark .trust-grey   { background-color: #2a314b; color: #c3c9df; }
+
   /* Text color utilities */
   .text-primary-color  { color: hsl(var(--primary)); }
   .text-primary-foreground { color: hsl(var(--primary-foreground));}
