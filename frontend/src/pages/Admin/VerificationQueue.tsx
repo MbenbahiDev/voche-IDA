@@ -10,7 +10,8 @@ import {
   verificationService, type VerificationItem, type VerificationStatus, type VerificationTarget,
 } from '../../services/verificationService';
 import { DecisionDialog, EmptyState, LoadingCards, ToneBadge, type DecisionConfig } from './AdminParts';
-import { formatDate, openProtectedFile, timeAgo, USER_TYPE_LABELS } from './adminUtils';
+import { formatDate, timeAgo, USER_TYPE_LABELS } from './adminUtils';
+import { openPrivateFile } from '../../lib/privateLinks';
 
 type Decision = 'approve' | 'reject' | 'revoke';
 
@@ -85,7 +86,7 @@ export default function VerificationQueue() {
 
   const viewDocument = async (item: VerificationItem) => {
     try {
-      await openProtectedFile(() => verificationService.getDocument(item.verification_id), `document-${item.license_number}`);
+      await openPrivateFile(() => verificationService.getDocumentLink(item.verification_id));
     } catch (err) {
       handleError(err, 'Could not open the document.');
     }

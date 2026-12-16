@@ -139,10 +139,6 @@ async def delete_resource_file(key: Optional[str]) -> None:
         logger.warning(f"Could not delete resource file {key}: {e}")
 
 
-async def read_resource_file(key: str) -> Optional[bytes]:
-    return await get_private_storage().read(key)
-
-
 # ======================================================================
 # Admin decisions
 # ======================================================================

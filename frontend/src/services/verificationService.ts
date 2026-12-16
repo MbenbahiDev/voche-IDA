@@ -1,5 +1,6 @@
 import { apiClient } from '../lib/apiClient';
 import { ORGANIZATIONS, VERIFICATIONS } from '../lib/api';
+import type { PrivateLink } from '../lib/privateLinks';
 import type { TrustLabel } from '../types/blocks';
 
 export type VerificationTarget = 'health_worker' | 'organisation' | 'corporate_rep';
@@ -107,9 +108,9 @@ export const verificationService = {
     return response.data;
   },
 
-  /** The private document, for viewing in a new tab. */
-  getDocument: async (id: string): Promise<Blob> => {
-    const response = await apiClient.get(VERIFICATIONS.DOCUMENT(id), { responseType: 'blob', timeout: 60000 });
+  /** A link to the private document that works for a few minutes. */
+  getDocumentLink: async (id: string): Promise<PrivateLink> => {
+    const response = await apiClient.get(VERIFICATIONS.DOCUMENT(id));
     return response.data;
   },
 };

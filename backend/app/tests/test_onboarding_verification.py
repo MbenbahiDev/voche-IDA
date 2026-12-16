@@ -208,10 +208,15 @@ async def test_only_the_owner_and_admins_can_open_a_licence(client: AsyncClient)
     for headers in (owner, admin):
         res = await client.get(url, headers=headers)
         assert res.status_code == 200, res.text
-        assert res.content == PDF_BYTES
-        assert res.headers["content-type"] == "application/pdf"
-        assert res.headers["cache-control"] == "private, no-store"
-        assert res.headers["x-content-type-options"] == "nosniff"
+        link = res.json()
+        assert link["url"].startswith("/api/v1/files/")
+        assert link["file_name"] == "licence.pdf" and link["content_type"] == "application/pdf"
+        opened = await client.get(link["url"])  # the link works on its own, without logging in
+        assert opened.status_code == 200
+        assert opened.content == PDF_BYTES
+        assert opened.headers["content-type"] == "application/pdf"
+        assert opened.headers["cache-control"] == "private, no-store"
+        assert opened.headers["x-content-type-options"] == "nosniff"
 
     assert (await client.get(url, headers=other)).status_code == 403
     assert (await client.get(url)).status_code == 401

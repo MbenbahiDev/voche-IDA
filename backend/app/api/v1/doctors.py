@@ -1,6 +1,6 @@
 from datetime import date
 from uuid import UUID
-from fastapi import APIRouter, HTTPException, Depends, File, Form, Response, UploadFile, status
+from fastapi import APIRouter, HTTPException, Depends, File, Form, UploadFile, status
 from app.core.roles import is_security
 from typing import List, Optional
 from app.api.dependencies.connections import get_connection
@@ -9,10 +9,10 @@ from app.models.doctor_model import DoctorModel
 from app.schemas.doctor import (
     PendingVerificationResponse, VerificationRequest, VerificationResponse, VerificationReview,
 )
+from app.schemas.files import PrivateFileLink
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_onboarding
-from app.services.storage_service import get_private_storage
 from app.services.verification_service import (
-    content_type_for, decide_licence, submit_licence, tell_admins_licence_submitted,
+    decide_licence, document_link, submit_licence, tell_admins_licence_submitted,
 )
 
 router = APIRouter(prefix="/doctors", tags=["Doctor Verification"])
@@ -59,28 +59,21 @@ async def submit_verification_with_document(
         "expiration_date": expiration_date,
     }, file)
 
-@router.get("/verification/{verification_id}/document")
+@router.get("/verification/{verification_id}/document", response_model=PrivateFileLink)
 async def get_verification_document(
     verification_id: UUID,
     current_user: dict = Depends(auth_middleware),
     conn=Depends(get_connection)
 ):
-    """Open a licence document. Only Security, admins and the doctor who uploaded it can see it."""
+    """A link to a licence document that works for a few minutes.
+    Only Security, admins and the doctor who uploaded it can get one."""
     verification = await DoctorModel(conn).get_verification(str(verification_id))
     if not verification or not verification.get("document_url"):
         raise HTTPException(status_code=404, detail="Document not found")
     if not is_security(current_user) and verification["user_id"] != current_user["id"]:
         raise HTTPException(status_code=403, detail="You do not have access to this document")
 
-    key = verification["document_url"]
-    data = await get_private_storage().read(key)
-    if data is None:
-        raise HTTPException(status_code=404, detail="Document not found")
-    return Response(content=data, media_type=content_type_for(key), headers={
-        "Content-Disposition": f'inline; filename="licence.{key.rsplit(".", 1)[-1]}"',
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-    })
+    return await document_link(verification["document_url"], "licence")
 
 @router.get("/verification", response_model=VerificationResponse)
 async def get_my_verification(

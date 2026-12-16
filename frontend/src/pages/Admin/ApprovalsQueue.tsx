@@ -11,7 +11,8 @@ import { useErrorHandler } from '../../hooks/useErrorHandler';
 import { adminService, type PendingEvent, type PendingResource } from '../../services/adminService';
 import { resourceService } from '../../services/resourceService';
 import { DecisionDialog, EmptyState, LoadingCards, ToneBadge, type DecisionConfig } from './AdminParts';
-import { formatBytes, formatDate, openProtectedFile, timeAgo, USER_TYPE_LABELS } from './adminUtils';
+import { formatBytes, formatDate, timeAgo, USER_TYPE_LABELS } from './adminUtils';
+import { openPrivateFile } from '../../lib/privateLinks';
 
 type Kind = 'resource' | 'event';
 type Decision = 'approve' | 'reject';
@@ -66,7 +67,7 @@ export default function ApprovalsQueue({ resourceCount, eventCount }: { resource
   const preview = async (resource: PendingResource) => {
     if (resource.has_file) {
       try {
-        await openProtectedFile(() => resourceService.getFile(resource.resource_id), resource.file_name || 'resource');
+        await openPrivateFile(() => resourceService.getFileLink(resource.resource_id));
       } catch (err) {
         handleError(err, 'Could not open the file.');
       }

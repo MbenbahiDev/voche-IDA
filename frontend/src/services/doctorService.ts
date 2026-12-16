@@ -1,5 +1,6 @@
 import { apiClient } from '../lib/apiClient';
 import { DOCTORS } from '../lib/api';
+import { openPrivateFile, type PrivateLink } from '../lib/privateLinks';
 
 export interface DoctorVerification {
   verification_id: string;
@@ -41,21 +42,9 @@ export const doctorService = {
     return response.data;
   },
 
-  /**
-   * Open the private document in a new tab. It needs the login token, so it cannot be a plain link.
-   */
-  openDocument: async (verificationId: string): Promise<void> => {
-    const tab = window.open('', '_blank');
-    try {
-      const response = await apiClient.get<Blob>(DOCTORS.DOCUMENT(verificationId), { responseType: 'blob' });
-      const url = URL.createObjectURL(response.data);
-      if (tab) tab.location.href = url;
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (err) {
-      tab?.close();
-      throw err;
-    }
-  },
+  /** Open the private document in a new tab, through a link that works for a few minutes. */
+  openDocument: (verificationId: string): Promise<void> =>
+    openPrivateFile(async () => (await apiClient.get<PrivateLink>(DOCTORS.DOCUMENT(verificationId))).data),
 };
 
 export default doctorService;

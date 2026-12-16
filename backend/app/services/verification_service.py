@@ -5,6 +5,7 @@ in verifications, and applies Security's decision.
 """
 import logging
 import uuid
+from dataclasses import asdict
 from datetime import date
 from typing import Any, Dict, Optional
 
@@ -16,7 +17,7 @@ from app.models.user_model import UserModel
 from app.schemas.notification import NotificationType
 from app.services.approval_service import tell_admins, tell_user
 from app.services.audit_service import AuditService
-from app.services.storage_service import get_private_storage
+from app.services.storage_service import get_private_storage, private_link
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,14 @@ def detect_licence_type(data: bytes) -> Optional[str]:
 
 def content_type_for(key: str) -> str:
     return CONTENT_TYPES.get(key.rsplit(".", 1)[-1], "application/octet-stream")
+
+
+async def document_link(key: str, name: str) -> Dict[str, Any]:
+    """An expiring link to an uploaded document. Check who is asking before calling this."""
+    link = await private_link(key, file_name=f"{name}.{key.rsplit('.', 1)[-1]}", content_type=content_type_for(key))
+    if link is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return asdict(link)
 
 
 async def store_licence(user_id: str, file: UploadFile, folder: Optional[str] = None) -> str:

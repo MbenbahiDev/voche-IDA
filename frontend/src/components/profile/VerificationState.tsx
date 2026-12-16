@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, Clock, FileText } from 'lucide-react';
 import { Button } from '../ui/button';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
-import { openProtectedFile } from '../../pages/Admin/adminUtils';
+import { openPrivateFile } from '../../lib/privateLinks';
 import { verificationService, type VerificationItem } from '../../services/verificationService';
 
 /** Where a request stands, for the person who sent it. Rejected and revoked show the team's reason. */
@@ -25,7 +25,7 @@ export function VerificationState({ request, approvedText, children }: {
 
   const openDocument = async () => {
     try {
-      await openProtectedFile(() => verificationService.getDocument(request.verification_id), 'document');
+      await openPrivateFile(() => verificationService.getDocumentLink(request.verification_id));
     } catch (error) {
       handleError(error, 'Could not open the document. Please try again.');
     }

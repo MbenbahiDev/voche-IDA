@@ -1,6 +1,7 @@
 import { apiClient } from '../lib/apiClient';
 import { DOCTORS, EVENTS, RESOURCES, SYSTEM } from '../lib/api';
 import type { Event, Resource } from '../types/db';
+import type { PrivateLink } from '../lib/privateLinks';
 
 export interface AdminOverview {
   health: {
@@ -104,9 +105,9 @@ export const adminService = {
     return response.data;
   },
 
-  /** The uploaded licence, for viewing in a new tab. */
-  getLicenceDocument: async (id: string): Promise<Blob> => {
-    const response = await apiClient.get(DOCTORS.DOCUMENT(id), { responseType: 'blob', timeout: 60000 });
+  /** A link to the uploaded licence that works for a few minutes. */
+  getLicenceDocumentLink: async (id: string): Promise<PrivateLink> => {
+    const response = await apiClient.get(DOCTORS.DOCUMENT(id));
     return response.data;
   },
 

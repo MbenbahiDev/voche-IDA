@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     s3_region: str = ""
     s3_access_key_id: str = ""
     s3_secret_access_key: str = ""
+    # How long a link to a private file works, in minutes (kept between 5 and 15)
+    private_link_minutes: int = 10
 
     # AI Assistant (empty key = offline answers that list matching trials/resources)
     gemini_api_key: str = ""

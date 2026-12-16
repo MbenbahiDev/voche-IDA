@@ -198,7 +198,9 @@ async def test_who_can_open_a_document(client, people):
 
     for who in (people["org_admin"], other_admin, people["security"], people["admin"]):
         res = await client.get(url, headers=who["headers"])
-        assert res.status_code == 200 and res.content == PNG
-        assert res.headers["cache-control"] == "private, no-store"
+        assert res.status_code == 200
+        opened = await client.get(res.json()["url"])
+        assert opened.status_code == 200 and opened.content == PNG
+        assert opened.headers["cache-control"] == "private, no-store"
     for who in (people["patient"], people["rep"]):
         assert (await client.get(url, headers=who["headers"])).status_code == 403

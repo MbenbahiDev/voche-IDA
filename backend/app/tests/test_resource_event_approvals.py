@@ -202,8 +202,9 @@ async def test_doctor_submission_waits_for_review(client, people):
     assert (await client.get(file_url, headers=patient["headers"])).status_code == 404
     res = await client.get(file_url, headers=doctor["headers"])
     assert res.status_code == 200
-    assert res.content == PDF
-    assert res.headers["content-type"] == "application/pdf"
+    opened = await client.get(res.json()["url"])
+    assert opened.content == PDF
+    assert opened.headers["content-type"] == "application/pdf"
 
     mine = (await client.get(f"{BASE}/resources/mine", headers=doctor["headers"])).json()["data"]
     assert [r["resource_id"] for r in mine] == [rid]
@@ -282,11 +283,15 @@ async def test_approving_a_resource_publishes_it_and_tells_the_submitter(client,
     details = (await client.get(f"{BASE}/resources/{rid}")).json()
     assert details["published_date"] is not None
     file_res = await client.get(f"{BASE}/resources/{rid}/file")
-    assert file_res.status_code == 200 and file_res.content == PDF
+    assert file_res.status_code == 200
+    viewed = await client.get(file_res.json()["url"])
+    assert viewed.content == PDF and viewed.headers["content-disposition"].startswith("inline;")
 
     download = (await client.get(f"{BASE}/resources/{rid}/download")).json()
     assert download["has_file"] is True
-    assert download["download_url"] == f"/api/v1/resources/{rid}/file"
+    assert download["download_url"].startswith("/api/v1/files/") and download["expires_at"]
+    saved = await client.get(download["download_url"])
+    assert saved.content == PDF and saved.headers["content-disposition"].startswith("attachment;")
     assert (await client.get(f"{BASE}/resources/{rid}")).json()["downloads"] == 1
 
     notes = await notifications_for(doctor, "resource_update")
