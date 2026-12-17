@@ -966,4 +966,26 @@ async def seed_db(conn):
             await requests_model.log_demand(row, "first_response", "open", "responses_received")
         logger.info("✅ Requests seeded.")
 
+        # ------------------------------------------------------------------
+        # 14. SEED CONNECTIONS AND A CHAT (messaging)
+        # ------------------------------------------------------------------
+        # The doctor and the patient chat about the TB leaflet Request the patient answered;
+        # the doctor and the caregiver are connected.
+        from app.models.chat_model import ChatModel
+
+        chats = ChatModel(conn)
+        if request_ids and user_ids.get("patient"):
+            channel_id = await chats.create_direct(user_ids["hcp"], user_ids["patient"], str(request_ids[0]))
+            await chats.add_message(channel_id, user_ids["hcp"],
+                                    "Thank you for answering. Could you tell me which parts of the old leaflet were hardest to follow?")
+            await chats.add_message(channel_id, user_ids["patient"],
+                                    "The dosing table and the side-effects section. I can read the new version this week.")
+            await chats.mark_read(channel_id, user_ids["hcp"])
+        if user_ids.get("caregiver"):
+            await conn.execute("""
+                INSERT INTO user_connections (requester_id, addressee_id, status, responded_at)
+                VALUES ($1, $2, 'accepted', NOW())
+            """, user_ids["caregiver"], user_ids["hcp"])
+        logger.info("✅ Connections and a sample chat seeded.")
+
     logger.info("🌱 Database seeding complete.")

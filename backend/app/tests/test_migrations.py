@@ -147,3 +147,5 @@ async def test_the_sample_data_loads_on_a_new_database(setup_test_db):
             "open", "pending_security_check", "responses_received",
         ]
         assert await conn.fetchval("SELECT COUNT(*) FROM marketplace_demand_logs WHERE event_type = 'submitted'") == 3
+        assert await conn.fetchval("SELECT COUNT(*) FROM direct_messages") == 2
+        assert await conn.fetchval("SELECT COUNT(*) FROM user_connections WHERE status = 'accepted'") == 1

@@ -1,4 +1,4 @@
-# Shared contract: trust labels, 4 tags, reports, private files and Requests
+# Shared contract: trust labels, 4 tags, reports, private files, Requests and messaging
 
 What every public block has in common. Developer 2 (Philip) provides it, Developer 1 (Gideon) uses it on cards, topic pages, search, guides, reviews and trials.
 
@@ -11,6 +11,7 @@ Changes go through a pull request reviewed by both of us, and update these toget
 | Report values in the database | `007_content_moderation.sql` and `schema.sql` | |
 | Private file links | `backend/app/services/storage_service.py`, `backend/app/schemas/files.py` | `frontend/src/lib/privateLinks.ts` |
 | Requests | `backend/app/schemas/request.py`, `backend/app/services/request_service.py` | `frontend/src/types/requests.ts`, `frontend/src/components/requests/` |
+| Messaging | `backend/app/services/messaging_rules.py`, `backend/app/schemas/messaging.py` | `frontend/src/types/messaging.ts`, `frontend/src/components/messaging/` |
 
 ## 1. Trust label
 
@@ -211,7 +212,32 @@ On the page: `<RequestCard request={request} />` from `frontend/src/components/r
 
 **Demand numbers.** Every change of a Request's status adds a row to `marketplace_demand_logs`: the type and tags, never a person. The VOCHE Team reads the totals at `GET /api/v1/requests/demand?days=30`. Don't add personal data to that table.
 
+## 6. Connections and messaging
+
+People connect, block, and write to each other in direct chats or in a Request's group chat (milestone 2.3). Messages are text only; the sender can delete one, nobody can edit. Report type: `message` (only people in the chat can report one; the report keeps a copy of the text).
+
+**Who may contact whom** is decided in one place, `backend/app/services/messaging_rules.py`, in this order:
+
+1. Blocks stop everything, both ways. Refusals never say who blocked whom.
+2. Industry accounts need their company verified (the company gate).
+3. Companies and patients or caregivers never connect, and only write to each other about a Request the VOCHE Team approved: the company posted it and the patient or caregiver answered it.
+4. A Request's author and the people who answered it can always write to each other about it.
+5. Otherwise the other person's "who can start a chat with me" setting: everyone; my connections and communities (the default); connections only; nobody.
+
+"Communities" are approved members of the same organisation or working group for now. **When your groups exist**, add shared group membership to `share_community()`; `chat_channels` already allows `community_chat` for a group's own chat.
+
+**Adding a Message button** to a page (a person card, a profile, a topic page):
+
+```tsx
+<MessageButton userId={person.id} />                          // frontend/src/components/messaging/MessageButton.tsx
+<MessageButton userId={author.id} requestId={request.id} />   // a chat about a Request
+```
+
+It opens the existing chat or starts one, and says why when the person doesn't take messages from you. To show or hide buttons beforehand, ask `GET /api/v1/messaging/people/{user_id}?request_id=` (`can_message`, `can_connect` and the reasons).
+
+**Live events.** New and deleted messages reach open tabs on the notifications socket as `chat_message` and `chat_message_deleted`; anything under the React Query key `['messaging']` refreshes on them.
+
 ## Not in this contract yet
 
-- `message` reports, with messaging (milestone 2.3)
+- Group membership counting as a shared community, once groups exist
 - Checking `topic_ids` against the topics table, once it exists

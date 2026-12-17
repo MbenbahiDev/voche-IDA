@@ -7,6 +7,7 @@ import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
 import { Textarea } from '../ui/textarea';
 import { TrustBadge } from '../blocks/TrustBadge';
+import { ReportButton } from '../blocks/ReportButton';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
 import { MESSAGING_KEY } from '../../hooks/useMessaging';
 import { useLiveConnected } from '../../hooks/useNotifications';
@@ -60,6 +61,11 @@ function Bubble({ message, showSender, onDelete, deleting }: {
         )}>
           {message.is_deleted ? 'Message deleted' : message.body}
         </div>
+        {!mine && !message.is_deleted && (
+          <span className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            <ReportButton type="message" id={message.id} iconOnly />
+          </span>
+        )}
       </div>
       <span className="text-[11px] text-muted-foreground mt-0.5 px-1">{formatTime(message.created_at)}</span>
     </div>

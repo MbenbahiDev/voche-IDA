@@ -12,6 +12,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS message_permission VARCHAR(20) NOT NU
 ALTER TABLE users DROP CONSTRAINT IF EXISTS check_message_permission;
 ALTER TABLE users ADD CONSTRAINT check_message_permission
     CHECK (message_permission IN ('everyone', 'same_community', 'connections', 'nobody'));
+-- When we last emailed someone about their unread messages (services/message_digest.py)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS message_digest_sent_at TIMESTAMPTZ;
 
 -- 2. Connections --------------------------------------------------------------
 -- One row per pair, whoever asked first. Declined requests stay, so the same person can't ask again

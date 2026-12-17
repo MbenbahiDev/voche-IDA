@@ -54,6 +54,7 @@ CREATE TABLE users (
     user_type_needs_review BOOLEAN NOT NULL DEFAULT FALSE, -- asked to choose their type again (former organisation members)
     platform_role VARCHAR(20) NOT NULL DEFAULT 'user', -- user, security, admin (the VOCHE Team)
     message_permission VARCHAR(20) NOT NULL DEFAULT 'same_community', -- who can start a chat: everyone, same_community, connections, nobody
+    message_digest_sent_at TIMESTAMPTZ, -- when we last emailed them about unread messages
     audience VARCHAR(20) GENERATED ALWAYS AS (     -- worked out from user_type, see app/core/roles.py
         CASE user_type
             WHEN 'patient' THEN 'patient'

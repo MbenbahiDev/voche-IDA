@@ -230,3 +230,73 @@ async def test_a_company_is_with_patients_only_in_its_own_approved_request(clien
     res = await client.post(f"{BASE}/messaging/chats/group", headers=people["researcher"]["headers"], json={
         "request_id": other["id"], "member_ids": [rep["id"], people["patient"]["id"]]})
     assert res.status_code == 422 and "companies can only be with patients" in res.json()["detail"]
+
+
+# ----------------------------------------------------------------------
+# Reports and digest emails (step 5d)
+# ----------------------------------------------------------------------
+async def test_people_in_a_chat_can_report_a_message_and_security_keeps_it(client, people):
+    doctor, researcher = await colleagues(people)
+    chat = await direct(client, doctor, researcher)
+    message = (await send(client, doctor, chat["id"], "Stop your TB pills and buy my miracle cure instead.")).json()
+    url = f"{BASE}/moderation/reports"
+    body = {"target_type": "message", "target_id": message["id"], "reason": "medical_advice"}
+
+    res = await client.post(url, json=body, headers=doctor["headers"])
+    assert res.status_code == 400 and res.json()["detail"]["error"]["code"] == "OWN_MESSAGE"
+    assert (await client.post(url, json=body, headers=people["policymaker"]["headers"])).status_code == 404
+    assert (await client.post(url, json=body, headers=researcher["headers"])).status_code == 201
+
+    # The sender deletes it afterwards: Security still has the text
+    await client.delete(f"{BASE}/messaging/chats/{chat['id']}/messages/{message['id']}", headers=doctor["headers"])
+    res = await client.get(f"{BASE}/moderation/queue", headers=people["admin"]["headers"])
+    reported = [item for item in res.json()["data"] if item["target_type"] == "message"]
+    assert len(reported) == 1 and "miracle cure" in reported[0]["reported_content"]
+    # Nobody can report a deleted message
+    assert (await client.post(url, json={**body, "reason": "spam"}, headers=researcher["headers"])).status_code == 404
+
+
+async def test_unread_messages_are_emailed_as_a_digest(client, people, sent_emails):
+    from app.db.postgres import PostgresDB
+    from app.services.message_digest import send_message_digests
+    from app.tests.test_verifications import sql
+
+    doctor, researcher = await colleagues(people)
+    chat = await direct(client, doctor, researcher)
+    # Messages are moved back in time below; the chat must be older than them
+    await sql("UPDATE chat_members SET joined_at = NOW() - INTERVAL '1 day' WHERE channel_id = $1", chat["id"])
+    await send(client, doctor, chat["id"], "First message about the protocol")
+    await send(client, doctor, chat["id"], "Second message about the protocol")
+
+    def digests():
+        return [m for m in sent_emails if m["to"] == "researcher@example.com" and "unread" in m["subject"]]
+
+    async with PostgresDB.get_pool().acquire() as conn:
+        assert await send_message_digests(conn) == 0  # just sent: they may still read it on VOCHE
+        await sql("UPDATE direct_messages SET created_at = created_at - INTERVAL '20 minutes'")
+        assert await send_message_digests(conn) == 1
+        mail = digests()[-1]
+        assert mail["subject"] == "You have 2 unread messages on VOCHE"
+        assert "protocol" not in mail["text"] and mail["link"].endswith("/messages")  # never what they say
+        assert await send_message_digests(conn) == 0  # nothing new since
+
+        # Something new within the hour waits for the next one ("instant" means at most hourly)
+        await send(client, doctor, chat["id"], "Third message")
+        await sql("UPDATE direct_messages SET created_at = created_at - INTERVAL '20 minutes' WHERE body = 'Third message'")
+        assert await send_message_digests(conn) == 0
+        await sql("UPDATE users SET message_digest_sent_at = NOW() - INTERVAL '2 hours' WHERE email = 'researcher@example.com'")
+        assert await send_message_digests(conn) == 1 and digests()[-1]["subject"] == "You have 3 unread messages on VOCHE"
+
+        # Read messages, and people who turned email alerts off, get nothing
+        await client.post(f"{BASE}/messaging/chats/{chat['id']}/read", headers=researcher["headers"])
+        await sql("UPDATE users SET message_digest_sent_at = NULL WHERE email = 'researcher@example.com'")
+        assert await send_message_digests(conn) == 0
+        await sql("""UPDATE users SET notification_preferences = jsonb_set(COALESCE(notification_preferences, '{}'::jsonb),
+                     '{emailAlerts}', 'false') WHERE email = 'doctor@example.com'""")
+        await send(client, researcher, chat["id"], "A reply the doctor won't be emailed about")
+        await sql("UPDATE direct_messages SET created_at = created_at - INTERVAL '20 minutes' WHERE sender_id = $1", researcher["id"])
+        await sql("UPDATE chat_members SET last_read_at = NOW() - INTERVAL '1 hour' WHERE user_id = $1", doctor["id"])
+        assert await send_message_digests(conn) == 0
+        await sql("UPDATE users SET notification_preferences = jsonb_set(notification_preferences, '{emailAlerts}', 'true') "
+                  "WHERE email = 'doctor@example.com'")
+        assert await send_message_digests(conn) == 1  # the same reply, once alerts are back on

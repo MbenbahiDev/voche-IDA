@@ -177,6 +177,15 @@ class ModerationService:
             raise ModerationError(404, "NOT_FOUND", f"{target_type.replace('_', ' ').capitalize()} not found")
         if target_type == "user" and str(target_id) == str(reporter_id):
             raise ModerationError(400, "OWN_ACCOUNT", "You can't report your own account")
+        if target_type == "message":
+            # Only someone in the chat sees the message; nobody reports their own
+            in_chat = await self.conn.fetchval(
+                "SELECT 1 FROM chat_members WHERE channel_id = $1 AND user_id = $2", target["channel_id"], reporter_id,
+            )
+            if not in_chat:
+                raise ModerationError(404, "NOT_FOUND", "Message not found")
+            if str(target["author_id"]) == str(reporter_id):
+                raise ModerationError(400, "OWN_MESSAGE", "You can't report your own message")
 
         async with self.conn.transaction():
             if await self.model.has_reported(reporter_id, target_type, target_id):

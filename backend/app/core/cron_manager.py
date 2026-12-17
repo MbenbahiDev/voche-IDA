@@ -177,3 +177,19 @@ async def close_expired_requests():
 
 
 cron_manager.add_job("close_expired_requests", close_expired_requests, interval_seconds=900)
+
+
+async def message_digests():
+    """Email people about messages left unread, as often as their notification frequency allows."""
+    from app.services.message_digest import send_message_digests
+
+    pool = PostgresDB.get_pool()
+    if not pool:
+        return
+    async with pool.acquire() as conn:
+        sent = await send_message_digests(conn)
+        if sent:
+            logger.info(f"Cron [message_digests]: emailed {sent} member(s) about unread messages")
+
+
+cron_manager.add_job("message_digests", message_digests, interval_seconds=900)
