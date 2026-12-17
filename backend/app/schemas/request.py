@@ -163,6 +163,9 @@ class RequestOut(BaseModel):
     can_edit: bool = False
     can_respond: bool = False
     respond_blocked_reason: Optional[str] = None
+    # The member's own answer, on the Request's page
+    my_response_id: Optional[UUID] = None
+    my_response_status: Optional["ResponseStatus"] = None
 
 
 class RequestPage(BaseModel):
@@ -170,3 +173,92 @@ class RequestPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+# ----------------------------------------------------------------------
+# Responses, matches and ratings (step 4b)
+# ----------------------------------------------------------------------
+class ResponseStatus(str, Enum):
+    submitted = "submitted"
+    shortlisted = "shortlisted"   # the author's own marker: the responder sees "submitted"
+    matched = "matched"
+    declined = "declined"
+    withdrawn = "withdrawn"
+
+
+class ResponseDecision(str, Enum):
+    """What the author does with an answer."""
+    shortlist = "shortlist"
+    match = "match"
+    unmatch = "unmatch"
+    decline = "decline"
+
+
+class ResponseDecisionIn(BaseModel):
+    decision: ResponseDecision
+
+
+class ResponseFile(BaseModel):
+    id: UUID
+    file_name: str
+    content_type: str
+    file_size: int
+
+
+class ResponseOut(BaseModel):
+    """An answer to a Request, as its author, the responder or the VOCHE Team sees it."""
+    id: UUID
+    request_id: UUID
+    responder: Optional[RequestPerson] = None
+    pitch_text: str
+    availability: Optional[str] = None
+    status: ResponseStatus
+    suggested_by_voche_team: bool = False
+    files: List[ResponseFile] = []
+    created_at: datetime
+    updated_at: datetime
+
+
+class RequestSummary(BaseModel):
+    id: UUID
+    title: str
+    request_type: RequestType
+    status: RequestStatus
+    deadline_at: Optional[datetime] = None
+
+
+class MyResponseOut(ResponseOut):
+    """One of the member's own answers, with the Request it answers."""
+    request: RequestSummary
+
+
+class FeedbackCreate(BaseModel):
+    to_user_id: UUID
+    rating: int = Field(..., ge=1, le=5)
+    comment: Optional[str] = Field(None, max_length=1000)
+
+    @field_validator("comment")
+    @classmethod
+    def strip(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class FeedbackOut(BaseModel):
+    id: UUID
+    from_user: Optional[RequestPerson] = None
+    to_user: Optional[RequestPerson] = None
+    rating: int
+    comment: Optional[str] = None
+    created_at: datetime
+
+
+class FeedbackSummary(BaseModel):
+    """Ratings on a Request. Each side of a match sees the ratings they gave and received;
+    the author and the VOCHE Team see them all. to_rate lists who the viewer can still rate."""
+    items: List[FeedbackOut]
+    to_rate: List[RequestPerson]
+
+
+RequestOut.model_rebuild()

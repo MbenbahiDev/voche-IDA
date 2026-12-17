@@ -5,6 +5,9 @@ Lifecycle: draft -> pending_security_check (when needed) -> open -> responses_re
 -> closed -> feedback_completed. Security can send a Request back (changes_requested) or refuse it
 (rejected). The author can cancel it at any stage before the end. Every change is written to the
 anonymous demand log.
+
+Answers, matches and ratings are in request_response_service.py. When a Request ends, answers still
+waiting are not chosen (declined), and everyone who answered hears about it.
 """
 import logging
 from datetime import datetime, timezone
@@ -14,7 +17,7 @@ from fastapi import HTTPException
 
 from app.core.roles import audience_for, is_security
 from app.core.trust import organisation_trust_label, person_trust_label
-from app.models.request_model import LISTED, RequestModel, has_compensation
+from app.models.request_model import LISTED, RequestModel, ResponseModel, has_compensation
 from app.schemas.notification import NotificationType
 from app.schemas.request import (
     EDITABLE_STATUSES, FINAL_STATUSES, OFFERING_TYPES, RequestFields, RequestType, ReviewDecision,
@@ -192,9 +195,11 @@ async def respond_check(conn, user: Dict[str, Any], request: Dict[str, Any]) -> 
 
 
 def to_out(request: Dict[str, Any], viewer: Optional[Dict[str, Any]],
-           can_respond: bool = False, respond_blocked: Optional[str] = None) -> Dict[str, Any]:
+           can_respond: bool = False, respond_blocked: Optional[str] = None,
+           my_response: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """A Request as the viewer may see it. Security's note is for the author and the VOCHE Team.
-    can_respond and respond_blocked come from respond_check, on the Request's own page."""
+    can_respond and respond_blocked come from respond_check, and my_response is the viewer's own
+    answer: both are for the Request's own page."""
     mine = is_author(viewer, request)
     staff = is_security(viewer)
     org = None
@@ -244,6 +249,10 @@ def to_out(request: Dict[str, Any], viewer: Optional[Dict[str, Any]],
         "can_edit": mine and request["status"] in [s.value for s in EDITABLE_STATUSES],
         "can_respond": can_respond,
         "respond_blocked_reason": respond_blocked,
+        "my_response_id": my_response["id"] if my_response else None,
+        # The author's shortlist is their own: the responder still sees "submitted"
+        "my_response_status": ("submitted" if my_response["status"] == "shortlisted" else my_response["status"])
+        if my_response else None,
     }
 
 
@@ -331,8 +340,17 @@ async def cancel_request(conn, user: Dict[str, Any], request_id: str) -> Dict[st
         if request["status"] in [s.value for s in FINAL_STATUSES]:
             raise HTTPException(status_code=409, detail="This Request has already ended.")
         await model.set_status(request_id, "cancelled", closed_at=_now())
+        declined = await ResponseModel(conn).decline_waiting(request_id)
+        matched = [str(p["id"]) for p in await ResponseModel(conn).matched_people(request_id)]
         updated = await model.get(request_id)
         await model.log_demand(updated, "cancelled", request["status"], "cancelled")
+
+    for user_id in declined + matched:
+        await tell_user(conn, user_id, NotificationType.REQUEST_UPDATE, {
+            "title": "A Request you answered was cancelled",
+            "message": f"The author cancelled \"{updated['title']}\", so it no longer needs answers.",
+            "link": f"/requests/{request_id}",
+        })
     return updated
 
 
@@ -342,15 +360,55 @@ async def close_request(conn, user: Dict[str, Any], request_id: str) -> Dict[str
         request = await _own(conn, user, request_id)
         if request["status"] not in LISTED:
             raise HTTPException(status_code=409, detail="Only Requests on the marketplace can be closed.")
-        return await _close(conn, request, "closed_by_author")
+        updated, declined = await close(conn, request, "closed_by_author")
+    await after_close(conn, updated, declined, "closed_by_author")
+    return updated
 
 
-async def _close(conn, request: Dict[str, Any], event: str) -> Dict[str, Any]:
+async def close(conn, request: Dict[str, Any], event: str) -> Tuple[Dict[str, Any], list]:
+    """Close a Request inside the caller's transaction. Answers still waiting are not chosen.
+    Returns the Request and who answered those, for after_close once the transaction is done."""
     model = RequestModel(conn)
     await model.set_status(str(request["id"]), "closed", closed_at=_now())
+    declined = await ResponseModel(conn).decline_waiting(request["id"])
     updated = await model.get(str(request["id"]))
     await model.log_demand(updated, event, request["status"], "closed")
-    return updated
+    return updated, declined
+
+
+# What the author hears when a Request closes without them closing it
+_CLOSED_FOR_AUTHOR = {
+    "deadline_passed": ("Your Request has closed",
+                        "The deadline of \"{title}\" has passed, so it no longer takes answers."),
+    "all_matched": ("All places are filled",
+                    "Everyone \"{title}\" needed has been matched, so it has closed."),
+}
+
+
+async def after_close(conn, request: Dict[str, Any], declined: list, event: str) -> None:
+    """Tell the author (unless they closed it), the people matched (time to rate) and the people
+    whose answers were not chosen."""
+    title, link = request["title"], f"/requests/{request['id']}"
+    matched = await ResponseModel(conn).matched_people(request["id"])
+    if event in _CLOSED_FOR_AUTHOR:
+        subject, message = _CLOSED_FOR_AUTHOR[event]
+        message = message.format(title=title)
+        if matched:
+            message += " Rate the people you were matched with."
+        await tell_user(conn, request["posted_by_user_id"], NotificationType.REQUEST_UPDATE,
+                        {"title": subject, "message": message, "link": link})
+    for person in matched:
+        await tell_user(conn, person["id"], NotificationType.REQUEST_UPDATE, {
+            "title": "Time to give feedback",
+            "message": f"\"{title}\" has closed. Rate how it went with its author.",
+            "link": link,
+        })
+    for user_id in declined:
+        await tell_user(conn, user_id, NotificationType.REQUEST_UPDATE, {
+            "title": "A Request you answered has closed",
+            "message": f"\"{title}\" has closed and your answer wasn't chosen this time. Thank you for answering.",
+            "link": link,
+        })
 
 
 async def close_expired_requests(conn) -> int:
@@ -361,13 +419,9 @@ async def close_expired_requests(conn) -> int:
             request = await RequestModel(conn).lock(request_id)
             if not request or request["status"] not in LISTED or not past_deadline(request):
                 continue
-            updated = await _close(conn, request, "deadline_passed")
+            updated, declined = await close(conn, request, "deadline_passed")
         closed += 1
-        await tell_user(conn, updated["posted_by_user_id"], NotificationType.REQUEST_UPDATE, {
-            "title": "Your Request has closed",
-            "message": f"The deadline of \"{updated['title']}\" has passed, so it no longer takes answers.",
-            "link": f"/requests/{request_id}",
-        })
+        await after_close(conn, updated, declined, "deadline_passed")
     return closed
 
 

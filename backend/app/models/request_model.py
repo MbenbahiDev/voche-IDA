@@ -1,5 +1,6 @@
 """
-SQL for Requests. The rules (who may do what, and when) are in services/request_service.py.
+SQL for Requests, their answers and ratings. The rules (who may do what, and when) are in
+services/request_service.py and services/request_response_service.py.
 """
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -131,13 +132,14 @@ class RequestModel:
 
     async def log_demand(self, request: Dict[str, Any], event_type: str,
                          from_status: Optional[str], to_status: Optional[str]) -> None:
-        """One anonymous row for the demand numbers: no people, only what kind of Request it is."""
+        """One anonymous row for the demand numbers: no people, only what kind of Request it is.
+        clock_timestamp(), not NOW(): several changes in one transaction keep their order."""
         await self.conn.execute(
             """
             INSERT INTO marketplace_demand_logs (
                 request_id, event_type, from_status, to_status, request_type, audience, language,
-                topic_ids, place_codes, has_compensation, is_sponsored
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                topic_ids, place_codes, has_compensation, is_sponsored, created_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, clock_timestamp())
             """,
             request["id"], event_type, from_status, to_status, request["request_type"],
             request["target_audience"], request["language"], list(request["topic_ids"] or []),
@@ -148,3 +150,197 @@ class RequestModel:
 def has_compensation(request: Dict[str, Any]) -> bool:
     """Any payment field filled in: an amount, or a description of the payment."""
     return request.get("compensation_amount") is not None or bool((request.get("compensation_details") or "").strip())
+
+
+# ----------------------------------------------------------------------
+# Answers (request_responses) and their files
+# ----------------------------------------------------------------------
+_RESPONSE_SELECT = """
+    SELECT rr.*,
+           u.display_name AS responder_name, u.user_type AS responder_type, u.is_verified AS responder_verified
+    FROM request_responses rr
+    LEFT JOIN users u ON u.id = rr.responder_user_id
+"""
+
+# Still in the running: not withdrawn, not declined, not yet matched
+WAITING = ("submitted", "shortlisted")
+
+
+class ResponseModel:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def create(self, request_id: str, responder_id: str, pitch_text: str, availability: Optional[str]) -> str:
+        response_id = await self.conn.fetchval(
+            """
+            INSERT INTO request_responses (request_id, responder_user_id, pitch_text, availability)
+            VALUES ($1, $2, $3, $4) RETURNING id
+            """,
+            request_id, responder_id, pitch_text, availability,
+        )
+        return str(response_id)
+
+    async def add_file(self, response_id: str, key: str, file_name: str, content_type: str, file_size: int) -> None:
+        await self.conn.execute(
+            """
+            INSERT INTO request_response_files (response_id, file_key, file_name, content_type, file_size, created_at)
+            VALUES ($1, $2, $3, $4, $5, clock_timestamp())  -- files of one answer keep the order they were sent in
+            """,
+            response_id, key, file_name, content_type, file_size,
+        )
+
+    async def get(self, response_id: str) -> Optional[Dict[str, Any]]:
+        row = await self.conn.fetchrow(f"{_RESPONSE_SELECT} WHERE rr.id = $1", response_id)
+        return dict(row) if row else None
+
+    async def lock(self, response_id: str) -> Optional[Dict[str, Any]]:
+        row = await self.conn.fetchrow("SELECT * FROM request_responses WHERE id = $1 FOR UPDATE", response_id)
+        return dict(row) if row else None
+
+    async def mine_for(self, request_id: Any, user_id: Any) -> Optional[Dict[str, Any]]:
+        row = await self.conn.fetchrow(
+            "SELECT id, status FROM request_responses WHERE request_id = $1 AND responder_user_id = $2",
+            request_id, user_id,
+        )
+        return dict(row) if row else None
+
+    async def set_status(self, response_id: str, status: str) -> None:
+        await self.conn.execute(
+            "UPDATE request_responses SET status = $2, updated_at = NOW() WHERE id = $1", response_id, status,
+        )
+
+    async def set_suggested(self, response_id: str, enabler_id: Any) -> None:
+        await self.conn.execute(
+            "UPDATE request_responses SET suggested_by_enabler_id = $2, updated_at = NOW() WHERE id = $1",
+            response_id, enabler_id,
+        )
+
+    async def for_request(self, request_id: str, include_withdrawn: bool) -> List[Dict[str, Any]]:
+        condition = "" if include_withdrawn else "AND rr.status <> 'withdrawn'"
+        rows = await self.conn.fetch(
+            f"""{_RESPONSE_SELECT}
+            WHERE rr.request_id = $1 {condition}
+            ORDER BY (rr.status = 'matched') DESC, (rr.suggested_by_enabler_id IS NOT NULL) DESC, rr.created_at
+            """,
+            request_id,
+        )
+        return [dict(row) for row in rows]
+
+    async def by_responder(self, user_id: str) -> List[Dict[str, Any]]:
+        rows = await self.conn.fetch(
+            f"""
+            SELECT rr.*, NULL::text AS responder_name, NULL::text AS responder_type,
+                   NULL::boolean AS responder_verified,
+                   r.title AS request_title, r.request_type, r.status AS request_status,
+                   r.deadline_at AS request_deadline_at
+            FROM request_responses rr
+            JOIN requests r ON r.id = rr.request_id
+            WHERE rr.responder_user_id = $1
+            ORDER BY rr.updated_at DESC
+            """,
+            user_id,
+        )
+        return [dict(row) for row in rows]
+
+    async def files_for(self, response_ids: Sequence[Any]) -> Dict[str, List[Dict[str, Any]]]:
+        """Attachments per answer, oldest first. Storage keys stay on the server."""
+        files: Dict[str, List[Dict[str, Any]]] = {str(rid): [] for rid in response_ids}
+        if not response_ids:
+            return files
+        rows = await self.conn.fetch(
+            """
+            SELECT id, response_id, file_name, content_type, file_size
+            FROM request_response_files WHERE response_id = ANY($1::uuid[]) ORDER BY created_at, id
+            """,
+            list(response_ids),
+        )
+        for row in rows:
+            item = dict(row)
+            files[str(item.pop("response_id"))].append(item)
+        return files
+
+    async def file(self, response_id: str, file_id: str) -> Optional[Dict[str, Any]]:
+        row = await self.conn.fetchrow(
+            "SELECT * FROM request_response_files WHERE id = $1 AND response_id = $2", file_id, response_id,
+        )
+        return dict(row) if row else None
+
+    async def counts(self, request_id: Any) -> Dict[str, int]:
+        """How many answers a Request has: matched, and not withdrawn."""
+        row = await self.conn.fetchrow(
+            """
+            SELECT COUNT(*) FILTER (WHERE status = 'matched') AS matched,
+                   COUNT(*) FILTER (WHERE status <> 'withdrawn') AS active
+            FROM request_responses WHERE request_id = $1
+            """,
+            request_id,
+        )
+        return {"matched": row["matched"], "active": row["active"]}
+
+    async def decline_waiting(self, request_id: Any) -> List[str]:
+        """Answers still waiting when a Request ends are not chosen. Returns who answered them."""
+        rows = await self.conn.fetch(
+            """
+            UPDATE request_responses SET status = 'declined', updated_at = NOW()
+            WHERE request_id = $1 AND status = ANY($2::varchar[])
+            RETURNING responder_user_id
+            """,
+            request_id, list(WAITING),
+        )
+        return [str(row["responder_user_id"]) for row in rows if row["responder_user_id"]]
+
+    async def matched_people(self, request_id: Any) -> List[Dict[str, Any]]:
+        rows = await self.conn.fetch(
+            """
+            SELECT u.id, u.display_name, u.user_type, u.is_verified
+            FROM request_responses rr JOIN users u ON u.id = rr.responder_user_id
+            WHERE rr.request_id = $1 AND rr.status = 'matched'
+            ORDER BY rr.updated_at
+            """,
+            request_id,
+        )
+        return [dict(row) for row in rows]
+
+
+# ----------------------------------------------------------------------
+# Ratings (request_feedback)
+# ----------------------------------------------------------------------
+class FeedbackModel:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def add(self, request_id: str, from_user_id: Any, to_user_id: Any, rating: int,
+                  comment: Optional[str]) -> Optional[str]:
+        """Returns the new rating's id, or None if this person already rated that one."""
+        feedback_id = await self.conn.fetchval(
+            """
+            INSERT INTO request_feedback (request_id, from_user_id, to_user_id, rating, comment)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT ON CONSTRAINT unique_request_feedback DO NOTHING
+            RETURNING id
+            """,
+            request_id, from_user_id, to_user_id, rating, comment,
+        )
+        return str(feedback_id) if feedback_id else None
+
+    async def for_request(self, request_id: str) -> List[Dict[str, Any]]:
+        rows = await self.conn.fetch(
+            """
+            SELECT f.*,
+                   fu.display_name AS from_name, fu.user_type AS from_type, fu.is_verified AS from_verified,
+                   tu.display_name AS to_name, tu.user_type AS to_type, tu.is_verified AS to_verified
+            FROM request_feedback f
+            LEFT JOIN users fu ON fu.id = f.from_user_id
+            LEFT JOIN users tu ON tu.id = f.to_user_id
+            WHERE f.request_id = $1
+            ORDER BY f.created_at, f.id
+            """,
+            request_id,
+        )
+        return [dict(row) for row in rows]
+
+    async def pairs(self, request_id: Any) -> set:
+        rows = await self.conn.fetch(
+            "SELECT from_user_id, to_user_id FROM request_feedback WHERE request_id = $1", request_id,
+        )
+        return {(str(row["from_user_id"]), str(row["to_user_id"])) for row in rows}
