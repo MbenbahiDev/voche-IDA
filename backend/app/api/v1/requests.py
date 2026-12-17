@@ -14,7 +14,7 @@ from app.models.request_model import RequestModel, ResponseModel
 from app.schemas.blocks import Language
 from app.schemas.files import PrivateFileLink
 from app.schemas.request import (
-    FeedbackCreate, FeedbackSummary, MyResponseOut, RequestCreate, RequestOut, RequestPage, RequestReview,
+    DemandNumbers, FeedbackCreate, FeedbackSummary, MyResponseOut, RequestCreate, RequestOut, RequestPage, RequestReview,
     RequestType, RequestUpdate, ResponseDecisionIn, ResponseOut,
 )
 from app.services import request_response_service as answers
@@ -69,6 +69,12 @@ async def my_requests(current_user: dict = Depends(auth_middleware), conn=Depend
 async def my_answers(current_user: dict = Depends(auth_middleware), conn=Depends(get_connection)):
     """Every answer the member gave, with where each Request stands."""
     return await answers.mine(conn, current_user)
+
+
+@router.get("/demand", response_model=DemandNumbers)
+async def demand(days: int = Query(30, ge=1, le=365), staff: dict = Depends(_security_only), conn=Depends(get_connection)):
+    """For the VOCHE Team: what is asked for and offered, answered and matched. Counts only, no people."""
+    return await service.demand_numbers(conn, days)
 
 
 @router.get("/review", response_model=List[RequestOut])

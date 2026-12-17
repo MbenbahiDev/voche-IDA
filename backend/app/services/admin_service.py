@@ -47,7 +47,8 @@ async def admin_overview(conn) -> Dict[str, Any]:
               WHERE status = 'pending' AND target_type = 'health_worker') AS pending_licences,
             (SELECT COUNT(*) FROM verifications WHERE status = 'pending') AS pending_verifications,
             (SELECT COUNT(*) FROM resources WHERE approval_status = 'pending') AS pending_resources,
-            (SELECT COUNT(*) FROM events WHERE approval_status = 'pending') AS pending_events
+            (SELECT COUNT(*) FROM events WHERE approval_status = 'pending') AS pending_events,
+            (SELECT COUNT(*) FROM requests WHERE status = 'pending_security_check') AS pending_requests
         """,
         list(OPEN_REPORT_STATUSES),
     )

@@ -468,3 +468,36 @@ async def review_request(conn, reviewer: Dict[str, Any], request_id: str, decisi
         "link": f"/requests/{request_id}",
     })
     return updated
+
+
+# ----------------------------------------------------------------------
+# Demand numbers for the VOCHE Team
+# ----------------------------------------------------------------------
+async def demand_numbers(conn, days: int) -> Dict[str, Any]:
+    """Counts from the anonymous demand log: what kinds of Requests, for whom and where, and how
+    many get answered and matched. Every type is listed, with zeros, so the numbers line up."""
+    from app.models.request_model import DemandModel
+
+    raw = await DemandModel(conn).numbers(days)
+    totals = raw["totals"]
+    posted = totals["posted"]
+    per_type = {row["request_type"]: row for row in raw["by_type"]}
+    zero = {"posted": 0, "opened": 0, "answers": 0, "with_a_match": 0}
+    return {
+        "days": days,
+        "open_now": raw["open_now"],
+        "waiting_for_review": raw["waiting_for_review"],
+        "totals": {key: totals[key] for key in (
+            "posted", "opened", "answers", "with_a_match", "closed", "feedback_completed", "cancelled",
+            "rejected", "changes_requested",
+        )},
+        "paid_share": round(totals["posted_paid"] / posted, 3) if posted else None,
+        "sponsored_share": round(totals["posted_sponsored"] / posted, 3) if posted else None,
+        "median_hours_to_first_answer": round(raw["median_hours"], 1) if raw["median_hours"] is not None else None,
+        "by_type": [
+            {"request_type": t.value, **{k: (per_type.get(t.value) or zero)[k] for k in zero}}
+            for t in RequestType
+        ],
+        "by_audience": raw["by_audience"],
+        "top_places": raw["top_places"],
+    }

@@ -133,3 +133,17 @@ async def test_a_database_from_before_tracking_is_brought_up_to_date(setup_test_
         assert len(await run_migrations(conn)) == len(load_migrations())
         assert await run_migrations(conn) == []
         assert await conn.fetchval("SELECT display_name FROM users WHERE email = 'a@example.com'") == "Ada"
+
+
+async def test_the_sample_data_loads_on_a_new_database(setup_test_db):
+    """A new database gets the sample data right after the migrations (init_db). It must load in full:
+    a failure there is only logged, so a broken seed would go unnoticed."""
+    from app.db.seed import seed_db
+
+    async with PostgresDB.get_pool().acquire() as conn:
+        await seed_db(conn)
+        assert await conn.fetchval("SELECT COUNT(*) FROM organizations") == 5
+        assert sorted(await conn.fetchval("SELECT array_agg(status) FROM requests")) == [
+            "open", "pending_security_check", "responses_received",
+        ]
+        assert await conn.fetchval("SELECT COUNT(*) FROM marketplace_demand_logs WHERE event_type = 'submitted'") == 3

@@ -74,6 +74,10 @@ export interface DecisionConfig {
   /** 'required' needs a reason; 'optional' shows the box; 'none' hides it. */
   reason: 'required' | 'optional' | 'none';
   reasonHint?: string;
+  /** What the box is called. 'Reason' if not given. */
+  reasonLabel?: string;
+  /** Shortest reason accepted, in characters. 3 if not given. */
+  minReason?: number;
   askDuration?: boolean;
   offerRemoveContent?: boolean;
 }
@@ -110,7 +114,7 @@ export function DecisionDialog({
     }
   }, [config]);
 
-  const reasonMissing = config?.reason === 'required' && reason.trim().length < 3;
+  const reasonMissing = config?.reason === 'required' && reason.trim().length < (config.minReason ?? 3);
 
   return (
     <Dialog open={!!config} onOpenChange={(open) => { if (!open && !pending) onCancel(); }}>
@@ -152,7 +156,7 @@ export function DecisionDialog({
             {config.reason !== 'none' && (
               <div className="space-y-2">
                 <Label htmlFor="decision-reason">
-                  Reason {config.reason === 'optional' && <span className={classes.muted}>(optional)</span>}
+                  {config.reasonLabel ?? 'Reason'} {config.reason === 'optional' && <span className={classes.muted}>(optional)</span>}
                 </Label>
                 <Textarea
                   id="decision-reason"

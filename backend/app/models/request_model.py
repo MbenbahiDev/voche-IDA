@@ -344,3 +344,91 @@ class FeedbackModel:
             "SELECT from_user_id, to_user_id FROM request_feedback WHERE request_id = $1", request_id,
         )
         return {(str(row["from_user_id"]), str(row["to_user_id"])) for row in rows}
+
+
+# ----------------------------------------------------------------------
+# Demand numbers: counts from the anonymous demand log
+# ----------------------------------------------------------------------
+# A Request reached the marketplace: sent straight there, or approved by Security
+_OPENED = "to_status = 'open' AND event_type IN ('submitted', 'security_approved')"
+# A Request is counted once even if it was sent again after changes
+_COUNTS = f"""
+    COUNT(DISTINCT request_id) FILTER (WHERE event_type = 'submitted') AS posted,
+    COUNT(DISTINCT request_id) FILTER (WHERE {_OPENED}) AS opened,
+    COUNT(*) FILTER (WHERE event_type = 'response_submitted') AS answers,
+    COUNT(DISTINCT request_id) FILTER (WHERE event_type IN ('matched', 'all_matched')) AS with_a_match
+"""
+
+
+class DemandModel:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def numbers(self, days: int) -> Dict[str, Any]:
+        since = "created_at >= NOW() - make_interval(days => $1)"
+        totals = await self.conn.fetchrow(
+            f"""
+            SELECT {_COUNTS},
+                   COUNT(*) FILTER (WHERE to_status = 'closed') AS closed,
+                   COUNT(*) FILTER (WHERE event_type = 'feedback_completed') AS feedback_completed,
+                   COUNT(*) FILTER (WHERE event_type = 'cancelled') AS cancelled,
+                   COUNT(*) FILTER (WHERE event_type = 'security_rejected') AS rejected,
+                   COUNT(*) FILTER (WHERE event_type = 'security_changes_requested') AS changes_requested,
+                   COUNT(DISTINCT request_id) FILTER (WHERE event_type = 'submitted' AND has_compensation) AS posted_paid,
+                   COUNT(DISTINCT request_id) FILTER (WHERE event_type = 'submitted' AND is_sponsored) AS posted_sponsored
+            FROM marketplace_demand_logs WHERE {since}
+            """,
+            days,
+        )
+        by_type = await self.conn.fetch(
+            f"SELECT request_type, {_COUNTS} FROM marketplace_demand_logs WHERE {since} GROUP BY request_type", days,
+        )
+        by_audience = await self.conn.fetch(
+            f"""
+            SELECT audience AS key, COUNT(DISTINCT request_id) AS posted
+            FROM marketplace_demand_logs WHERE {since} AND event_type = 'submitted'
+            GROUP BY audience ORDER BY posted DESC, key
+            """,
+            days,
+        )
+        places = await self.conn.fetch(
+            f"""
+            SELECT place AS key, COUNT(DISTINCT request_id) AS posted
+            FROM marketplace_demand_logs,
+                 unnest(CASE WHEN place_codes = '{{}}' THEN ARRAY['ANYWHERE'] ELSE place_codes END) AS place
+            WHERE {since} AND event_type = 'submitted'
+            GROUP BY place ORDER BY posted DESC, key LIMIT 10
+            """,
+            days,
+        )
+        median = await self.conn.fetchval(
+            f"""
+            SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (first_answer - opened)) / 3600)
+            FROM (
+                SELECT MIN(created_at) FILTER (WHERE {_OPENED}) AS opened,
+                       MIN(created_at) FILTER (WHERE event_type = 'first_response') AS first_answer
+                FROM marketplace_demand_logs WHERE request_id IS NOT NULL
+                GROUP BY request_id
+            ) per_request
+            WHERE opened >= NOW() - make_interval(days => $1) AND first_answer >= opened
+            """,
+            days,
+        )
+        now = await self.conn.fetchrow(
+            """
+            SELECT COUNT(*) FILTER (WHERE status = ANY($1::varchar[])
+                                      AND (deadline_at IS NULL OR deadline_at > NOW())) AS open_now,
+                   COUNT(*) FILTER (WHERE status = 'pending_security_check') AS waiting_for_review
+            FROM requests
+            """,
+            list(LISTED),
+        )
+        return {
+            "totals": dict(totals),
+            "by_type": [dict(row) for row in by_type],
+            "by_audience": [dict(row) for row in by_audience],
+            "top_places": [dict(row) for row in places],
+            "median_hours": float(median) if median is not None else None,
+            "open_now": now["open_now"],
+            "waiting_for_review": now["waiting_for_review"],
+        }

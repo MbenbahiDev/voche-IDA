@@ -262,3 +262,45 @@ class FeedbackSummary(BaseModel):
 
 
 RequestOut.model_rebuild()
+
+
+# ----------------------------------------------------------------------
+# Demand numbers for the VOCHE Team (step 4d): counts only, from the anonymous demand log
+# ----------------------------------------------------------------------
+class DemandTotals(BaseModel):
+    posted: int = 0              # Requests sent (to the Security check or straight to the marketplace)
+    opened: int = 0              # Requests that reached the marketplace
+    answers: int = 0
+    with_a_match: int = 0        # Requests where at least one person was matched
+    closed: int = 0
+    feedback_completed: int = 0
+    cancelled: int = 0
+    rejected: int = 0
+    changes_requested: int = 0
+
+
+class DemandByType(BaseModel):
+    request_type: RequestType
+    posted: int = 0
+    opened: int = 0
+    answers: int = 0
+    with_a_match: int = 0
+
+
+class DemandCount(BaseModel):
+    key: str      # an audience, or a place code (ANYWHERE when a Request names no place)
+    posted: int
+
+
+class DemandNumbers(BaseModel):
+    """What is asked for and offered on the marketplace, with no names or personal details."""
+    days: int
+    open_now: int
+    waiting_for_review: int
+    totals: DemandTotals
+    paid_share: Optional[float] = None        # of the Requests posted, the share with a payment
+    sponsored_share: Optional[float] = None   # and the share posted by or for a company
+    median_hours_to_first_answer: Optional[float] = None
+    by_type: List[DemandByType]
+    by_audience: List[DemandCount]
+    top_places: List[DemandCount]

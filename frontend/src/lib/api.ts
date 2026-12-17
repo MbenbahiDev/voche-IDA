@@ -52,6 +52,7 @@ export const REQUESTS = {
   MINE: `${API_BASE}/requests/mine`,
   MY_ANSWERS: `${API_BASE}/requests/responses/mine`,
   REVIEW_QUEUE: `${API_BASE}/requests/review`,
+  DEMAND: `${API_BASE}/requests/demand`,
   BY_ID: (id: string) => `${API_BASE}/requests/${id}`,
   SUBMIT: (id: string) => `${API_BASE}/requests/${id}/submit`,
   CANCEL: (id: string) => `${API_BASE}/requests/${id}/cancel`,

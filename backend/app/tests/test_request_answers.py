@@ -272,3 +272,37 @@ async def test_both_sides_rate_each_other_once_the_request_closes(client, team, 
     # The VOCHE Team sees every rating
     staff = (await client.get(f"{BASE}/requests/{request['id']}/feedback", headers=team["security"]["headers"])).json()
     assert len(staff["items"]) == 4
+
+
+# ----------------------------------------------------------------------
+# Demand numbers (step 4d)
+# ----------------------------------------------------------------------
+async def test_the_voche_team_sees_demand_numbers_without_names(client, team):
+    leaflet = await open_request(client, team, participants_needed=1)  # for researchers in KE: opens straight away
+    await open_request(client, team, title="Paid input from patients", request_type="patient_input", audience="patient",
+                       place_codes=[], compensation_amount="20", compensation_currency="USD")  # through Security
+    await client.post(f"{BASE}/requests", json={  # a draft that was never sent doesn't count
+        "request_type": "funding", "title": "A draft about funding", "audience": "researcher", "language": "en",
+        "description": "Not sent yet, so it is not part of the demand.", "place_codes": [], "topic_ids": []},
+        headers=team["researcher"]["headers"])
+    answer = await answered(client, team["student"], leaflet["id"])
+    await decide(client, team["researcher"], leaflet["id"], answer["id"], "match")  # the only place: it closes
+
+    assert (await client.get(f"{BASE}/requests/demand", headers=team["student"]["headers"])).status_code == 403
+    res = await client.get(f"{BASE}/requests/demand", params={"days": 30}, headers=team["security"]["headers"])
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["totals"]["posted"] == 2 and data["totals"]["opened"] == 2
+    assert data["totals"]["answers"] == 1 and data["totals"]["with_a_match"] == 1 and data["totals"]["closed"] == 1
+    assert data["open_now"] == 1 and data["waiting_for_review"] == 0
+    assert data["paid_share"] == 0.5 and data["sponsored_share"] == 0.0
+    assert data["median_hours_to_first_answer"] is not None and data["median_hours_to_first_answer"] >= 0
+
+    per_type = {row["request_type"]: row for row in data["by_type"]}
+    assert len(per_type) == 8 and per_type["funding"]["posted"] == 0
+    assert (per_type["participants"]["posted"], per_type["participants"]["with_a_match"]) == (1, 1)
+    assert {row["key"]: row["posted"] for row in data["by_audience"]} == {"researcher": 1, "patient": 1}
+    assert {row["key"]: row["posted"] for row in data["top_places"]} == {"KE": 1, "ANYWHERE": 1}
+    # Counts only: no names, emails or ids of people
+    assert "@example.com" not in res.text and "Test" not in res.text
+    assert team["student"]["id"] not in res.text and team["researcher"]["id"] not in res.text

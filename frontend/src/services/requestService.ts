@@ -2,7 +2,7 @@ import { apiClient } from '../lib/apiClient';
 import { REQUESTS } from '../lib/api';
 import type { PrivateLink } from '../lib/privateLinks';
 import type {
-  AnswerDecision, FeedbackSummary, MarketRequest, MyAnswer, RequestAnswer, RequestFields,
+  AnswerDecision, DemandNumbers, FeedbackSummary, MarketRequest, MyAnswer, RequestAnswer, RequestFields,
   RequestFilters, RequestPage, ReviewDecision,
 } from '../types/requests';
 
@@ -48,6 +48,10 @@ export const requestService = {
 
   review: async (id: string, decision: ReviewDecision, note: string): Promise<MarketRequest> =>
     (await apiClient.post(REQUESTS.REVIEW(id), { decision, note })).data,
+
+  /** For the VOCHE Team: what is asked for and offered, with no names. */
+  demand: async (days: number): Promise<DemandNumbers> =>
+    (await apiClient.get(REQUESTS.DEMAND, { params: { days } })).data,
 
   // ------------------------------------------------------------------
   // Answers

@@ -153,3 +153,29 @@ export interface FeedbackSummary {
 }
 
 export type ReviewDecision = 'approve' | 'changes_requested' | 'reject';
+
+/** For the VOCHE Team: counts from the anonymous demand log. Mirrors DemandNumbers in the backend. */
+export interface DemandNumbers {
+  days: number;
+  open_now: number;
+  waiting_for_review: number;
+  totals: {
+    posted: number;
+    opened: number;
+    answers: number;
+    with_a_match: number;
+    closed: number;
+    feedback_completed: number;
+    cancelled: number;
+    rejected: number;
+    changes_requested: number;
+  };
+  paid_share: number | null;
+  sponsored_share: number | null;
+  median_hours_to_first_answer: number | null;
+  by_type: { request_type: RequestType; posted: number; opened: number; answers: number; with_a_match: number }[];
+  /** key is an audience */
+  by_audience: { key: string; posted: number }[];
+  /** key is a place code, or ANYWHERE */
+  top_places: { key: string; posted: number }[];
+}

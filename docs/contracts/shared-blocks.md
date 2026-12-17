@@ -1,4 +1,4 @@
-# Shared contract: trust labels, 4 tags, reports and private files
+# Shared contract: trust labels, 4 tags, reports, private files and Requests
 
 What every public block has in common. Developer 2 (Philip) provides it, Developer 1 (Gideon) uses it on cards, topic pages, search, guides, reviews and trials.
 
@@ -10,6 +10,7 @@ Changes go through a pull request reviewed by both of us, and update these toget
 | Reports | `backend/app/schemas/moderation.py` | `frontend/src/types/blocks.ts` |
 | Report values in the database | `007_content_moderation.sql` and `schema.sql` | |
 | Private file links | `backend/app/services/storage_service.py`, `backend/app/schemas/files.py` | `frontend/src/lib/privateLinks.ts` |
+| Requests | `backend/app/schemas/request.py`, `backend/app/services/request_service.py` | `frontend/src/types/requests.ts`, `frontend/src/components/requests/` |
 
 ## 1. Trust label
 
@@ -180,8 +181,37 @@ downloadPrivateFile(link.url);                                         // a link
 
 Ask for a new link each time the file is opened; don't save links.
 
+## 5. Requests
+
+A Request is the marketplace block (milestone 2.1): someone asks for people (participants, patient input, a partner, a speaker, a translator) or offers something (a course, mentoring, funding). Report type: `request`.
+
+**Trust label.** Set when the Request is sent, from its author:
+
+| Author | Label |
+|---|---|
+| Industry, or anyone posting for a corporate organisation | `sponsored` (the organisation's conflicts of interest are shown with it) |
+| Posting for a verified organisation | `verified_organisation` |
+| A verified health worker | `verified_health_worker` |
+| A patient or caregiver | `lived_experience` |
+| Anyone else | none: no badge is shown |
+
+**Tags.** `audience` is who can answer; `place_codes`, `language` and `topic_ids` as in section 2. `topic_ids` is a `UUID[]` with no foreign key until the topics table exists. When it lands, Requests can be filtered by topic straight away (`?topic_id=`); tell me if you want the ids checked against the table.
+
+**Showing Requests on topic pages and in search.** Use the listing; it already hides what the member may not see:
+
+```
+GET /api/v1/requests?topic_id=<uuid>&place=KE&language=en&type=participants&q=leaflet&sort=newest|deadline&page=1&page_size=20
+```
+
+It returns only Requests on the marketplace (`open`, `responses_received`, `matched`), before their deadline, for the member's audience or for everyone. The VOCHE Team sees every audience. If search reads the `requests` table directly, apply the same rules: `RequestModel.listed()` and `request_service.audiences_for()` in the backend.
+
+On the page: `<RequestCard request={request} />` from `frontend/src/components/requests/RequestCard.tsx` (type, trust badge, audience, place, deadline, offer), linking to `/requests/:id`. Add `<ReportButton type="request" id={request.id} />` wherever a Request is shown on its own.
+
+**What's private.** Drafts are seen only by their author. Answers and their files are seen by the author, the person who answered and the VOCHE Team; ratings by the two sides of a match and the VOCHE Team. Security's note is for the author and the VOCHE Team.
+
+**Demand numbers.** Every change of a Request's status adds a row to `marketplace_demand_logs`: the type and tags, never a person. The VOCHE Team reads the totals at `GET /api/v1/requests/demand?days=30`. Don't add personal data to that table.
+
 ## Not in this contract yet
 
-- The 9 user types and the audience worked out from them
-- Organisation verification and conflicts of interest
-- `request` and `message` reports
+- `message` reports, with messaging (milestone 2.3)
+- Checking `topic_ids` against the topics table, once it exists
