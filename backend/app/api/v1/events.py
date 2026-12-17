@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status as http_sta
 from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
-from app.api.middleware.admin_middleware import admin_required
+from app.api.middleware.admin_middleware import team_required
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
 from app.models.event_model import EventModel, can_view_event
 from app.schemas.events import (
@@ -103,7 +103,7 @@ async def pending_events(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     conn=Depends(get_connection),
-    admin: dict = Depends(admin_required),
+    admin: dict = Depends(team_required),
 ):
     """Suggested events waiting for approval, oldest first. Admin only."""
     return await EventModel(conn).list_pending(page=page, limit=limit)
@@ -114,7 +114,7 @@ async def decide_on_event(
     event_id: UUID,
     request: ApprovalDecisionRequest,
     conn=Depends(get_connection),
-    admin: dict = Depends(admin_required),
+    admin: dict = Depends(team_required),
 ):
     """Approve or reject a suggested event. The person who suggested it gets a notification and an email."""
     try:

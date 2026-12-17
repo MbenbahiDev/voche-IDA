@@ -417,6 +417,7 @@ class ModerationModel(DBModel):
         page: int = 1,
         limit: int = 20,
         escalation: Optional[str] = None,
+        source: Optional[str] = None,
     ) -> Dict[str, Any]:
         """escalation: pharmacovigilance or legal; any (either tag); waiting (tagged, not passed on yet)."""
         if status == "open":
@@ -441,6 +442,9 @@ class ModerationModel(DBModel):
         elif escalation:
             params.append(escalation)
             conditions.append(f"cr.escalation = ${len(params)}")
+        if source:
+            params.append(source)
+            conditions.append(f"cr.source = ${len(params)}")
         where = " AND ".join(conditions)
 
         total = await self.conn.fetchval(f"SELECT COUNT(*) FROM content_reports cr WHERE {where}", *params)

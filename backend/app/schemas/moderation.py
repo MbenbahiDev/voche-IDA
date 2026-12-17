@@ -70,6 +70,11 @@ class ReportPriority(str, Enum):
     critical = "critical"
 
 
+class ReportSource(str, Enum):
+    user = "user"                 # a member reported it
+    auto_filter = "auto_filter"   # the automatic checks flagged it
+
+
 class Escalation(str, Enum):
     pharmacovigilance = "pharmacovigilance"   # a possible side effect or adverse event
     legal = "legal"                           # possible medical advice

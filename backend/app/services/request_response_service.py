@@ -356,6 +356,11 @@ async def file_link(conn, user: Dict[str, Any], request_id: str, response_id: st
                                               content_type=item["content_type"], download=download)
     if link is None:
         raise HTTPException(status_code=404, detail="File not found")
+    if not (is_responder or author_may):
+        await AuditService(conn).log_team_file_access(
+            user, "request_answer_file", "request", request_id, owner_id=response["responder_user_id"],
+            details={"response_id": str(response_id), "file_id": str(file_id)},
+        )
     return asdict(link)
 
 

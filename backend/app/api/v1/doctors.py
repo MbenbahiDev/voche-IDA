@@ -11,6 +11,7 @@ from app.schemas.doctor import (
 )
 from app.schemas.files import PrivateFileLink
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_onboarding
+from app.services.audit_service import AuditService
 from app.services.verification_service import (
     decide_licence, document_link, submit_licence, tell_admins_licence_submitted,
 )
@@ -73,7 +74,11 @@ async def get_verification_document(
     if not is_security(current_user) and verification["user_id"] != current_user["id"]:
         raise HTTPException(status_code=403, detail="You do not have access to this document")
 
-    return await document_link(verification["document_url"], "licence")
+    link = await document_link(verification["document_url"], "licence")
+    await AuditService(conn).log_team_file_access(
+        current_user, "licence", "verification", str(verification_id), owner_id=verification["user_id"],
+    )
+    return link
 
 @router.get("/verification", response_model=VerificationResponse)
 async def get_my_verification(

@@ -1,11 +1,14 @@
 """
-Data for the admin portal's "System & audit logs" tab: platform health, what waits for
-review, a few platform figures, and the audit log of admin decisions.
+Data for the VOCHE Team / Security portal: platform health, what waits for review in each tab,
+a few platform figures, and the audit log (filters for the team, a CSV export for admins).
 """
+import csv
+import io
 import json
 import logging
 import time
-from typing import Any, Dict, Optional
+from datetime import date, datetime, time as day_time, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.db.redis import get_redis_client
 from app.models.moderation_model import OPEN_REPORT_STATUSES
@@ -18,9 +21,23 @@ logger = logging.getLogger(__name__)
 AUDIT_CATEGORIES = {
     "moderation": "moderation.%",
     "verification": "verification.%",
+    "request": "request.%",
     "resource": "resource.%",
     "event": "event.%",
+    "trial": "trial%",
+    "file": "file.%",
+    "system": "system.%",
+    "audit": "audit.%",
 }
+
+# How long entries are kept is not decided yet: shown with the log until it is
+AUDIT_RETENTION = (
+    "Entries are kept and can't be changed or deleted. How long they are kept is waiting for "
+    "legal sign-off (FADP / GDPR)."
+)
+
+EXPORT_MAX_ROWS = 10000
+EXPORT_COLUMNS = ["time", "person", "role", "action", "target_type", "target_id", "details"]
 
 
 async def admin_overview(conn) -> Dict[str, Any]:
@@ -43,6 +60,12 @@ async def admin_overview(conn) -> Dict[str, Any]:
             (SELECT COUNT(*) FROM content_reports WHERE status = ANY($1::text[])) AS open_reports,
             (SELECT COUNT(*) FROM content_reports
               WHERE status = ANY($1::text[]) AND priority = 'critical') AS critical_reports,
+            (SELECT COUNT(*) FROM content_reports
+              WHERE status = ANY($1::text[]) AND source = 'auto_filter') AS open_flags,
+            (SELECT COUNT(*) FROM content_reports
+              WHERE status = ANY($1::text[]) AND source = 'user') AS open_member_reports,
+            (SELECT COUNT(*) FROM content_reports
+              WHERE escalation IS NOT NULL AND escalation_sent_at IS NULL) AS escalations_waiting,
             (SELECT COUNT(*) FROM verifications
               WHERE status = 'pending' AND target_type = 'health_worker') AS pending_licences,
             (SELECT COUNT(*) FROM verifications WHERE status = 'pending') AS pending_verifications,
@@ -99,34 +122,121 @@ async def admin_overview(conn) -> Dict[str, Any]:
     }
 
 
-async def list_audit_logs(conn, category: Optional[str], page: int, limit: int) -> Dict[str, Any]:
-    """Most recent first, with the name of the admin who acted."""
-    pattern = AUDIT_CATEGORIES.get(category) if category else None
+def _audit_where(
+    category: Optional[str] = None,
+    actor_id: Optional[str] = None,
+    team_only: bool = False,
+    target_type: Optional[str] = None,
+    target_id: Optional[str] = None,
+    search: Optional[str] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+) -> Tuple[str, List[Any]]:
+    """The WHERE clause for the audit log filters. Dates are whole days in UTC, both included."""
+    params: List[Any] = []
+    conditions: List[str] = []
+
+    def add(sql: str, value: Any) -> None:
+        params.append(value)
+        conditions.append(sql.format(f"${len(params)}"))
+
+    if category:
+        add("a.action LIKE {}", AUDIT_CATEGORIES[category])
+    if actor_id:
+        add("a.user_id = {}::uuid", actor_id)
+    if team_only:
+        conditions.append("u.platform_role IN ('security', 'admin')")
+    if target_type:
+        add("a.target_type = {}", target_type)
+    if target_id:
+        add("a.target_id = {}::uuid", target_id)
+    if search:
+        like = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        add("(a.action ILIKE {0} OR a.metadata::text ILIKE {0} "
+            "OR COALESCE(u.display_name, '') ILIKE {0} OR COALESCE(u.email, '') ILIKE {0})", like)
+    if date_from:
+        add("a.created_at >= {}", datetime.combine(date_from, day_time.min, tzinfo=timezone.utc))
+    if date_to:
+        add("a.created_at < {}", datetime.combine(date_to + timedelta(days=1), day_time.min, tzinfo=timezone.utc))
+    return (" AND ".join(conditions) or "TRUE"), params
+
+
+_AUDIT_SELECT = """
+    SELECT a.log_id, a.user_id, a.action, a.target_type, a.target_id, a.metadata, a.created_at,
+           COALESCE(NULLIF(TRIM(u.display_name), ''), u.email) AS actor_name,
+           u.platform_role AS actor_role
+    FROM audit_logs a
+    LEFT JOIN users u ON u.id = a.user_id
+"""
+
+
+def _with_metadata(row) -> Dict[str, Any]:
+    item = dict(row)
+    if isinstance(item.get("metadata"), str):
+        try:
+            item["metadata"] = json.loads(item["metadata"])
+        except ValueError:
+            item["metadata"] = {}
+    return item
+
+
+async def list_audit_logs(conn, page: int = 1, limit: int = 25, **filters) -> Dict[str, Any]:
+    """Most recent first, with the name and VOCHE Team role of whoever acted (none for system actions)."""
+    where, params = _audit_where(**filters)
     total = await conn.fetchval(
-        "SELECT COUNT(*) FROM audit_logs WHERE ($1::text IS NULL OR action LIKE $1)", pattern
+        f"SELECT COUNT(*) FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id WHERE {where}", *params
     )
     rows = await conn.fetch(
-        """
-        SELECT a.log_id, a.user_id, a.action, a.target_type, a.target_id, a.metadata, a.created_at,
-               COALESCE(NULLIF(TRIM(u.display_name), ''), u.email) AS actor_name
-        FROM audit_logs a
-        LEFT JOIN users u ON u.id = a.user_id
-        WHERE ($1::text IS NULL OR a.action LIKE $1)
-        ORDER BY a.created_at DESC
-        LIMIT $2 OFFSET $3
-        """,
-        pattern, limit, (page - 1) * limit,
+        f"{_AUDIT_SELECT} WHERE {where} ORDER BY a.created_at DESC "
+        f"LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}",
+        *params, limit, (page - 1) * limit,
     )
-    data = []
-    for row in rows:
-        item = dict(row)
-        if isinstance(item.get("metadata"), str):
-            try:
-                item["metadata"] = json.loads(item["metadata"])
-            except ValueError:
-                item["metadata"] = {}
-        data.append(item)
     return {
-        "data": data,
-        "meta": {"total": total, "page": page, "limit": limit, "total_pages": max(1, -(-total // limit))},
+        "data": [_with_metadata(r) for r in rows],
+        "meta": {
+            "total": total, "page": page, "limit": limit, "total_pages": max(1, -(-total // limit)),
+            "retention": AUDIT_RETENTION,
+        },
     }
+
+
+def _cell(value: Any) -> str:
+    """A CSV cell a spreadsheet won't run as a formula (text from members can start with = + - @)."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+async def export_audit_logs(conn, admin: Dict[str, Any], **filters) -> Tuple[str, int]:
+    """The filtered log as CSV, most recent first, at most EXPORT_MAX_ROWS rows. The export itself is
+    recorded in the log. Returns the CSV text and the number of rows."""
+    from app.services.audit_service import AuditService
+
+    where, params = _audit_where(**filters)
+    rows = await conn.fetch(
+        f"{_AUDIT_SELECT} WHERE {where} ORDER BY a.created_at DESC LIMIT ${len(params) + 1}",
+        *params, EXPORT_MAX_ROWS,
+    )
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(EXPORT_COLUMNS)
+    for row in rows:
+        item = _with_metadata(row)
+        writer.writerow([_cell(v) for v in (
+            item["created_at"].isoformat() if item["created_at"] else "",
+            item["actor_name"] or ("System" if not item["user_id"] else "Deleted account"),
+            item["actor_role"] or "",
+            item["action"],
+            item["target_type"] or "",
+            item["target_id"] or "",
+            json.dumps(item["metadata"] or {}, default=str, ensure_ascii=False),
+        )])
+
+    await AuditService(conn).log_action(
+        user_id=str(admin["id"]),
+        action="audit.exported",
+        metadata={
+            "rows": len(rows),
+            "filters": {k: (str(v) if v is not None else None) for k, v in filters.items() if v not in (None, False)},
+        },
+    )
+    return out.getvalue(), len(rows)

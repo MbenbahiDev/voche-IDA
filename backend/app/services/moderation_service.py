@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.core import moderation_rules as rules
-from app.core.roles import is_admin
+from app.core.roles import is_admin, is_security
 from app.models.moderation_model import ModerationModel, OPEN_REPORT_STATUSES, REPORTABLE
 from app.schemas.notification import NotificationType
 from app.services.audit_service import AuditService
@@ -206,9 +206,8 @@ class ModerationService:
         target_id: str,
         reason: str,
         description: Optional[str] = None,
-        community_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Send any content to the moderation queue. community_id: the post or comment must be in it."""
+        """Send any content to the moderation queue."""
         content_target = target_type in ("post", "comment")
         if not content_target and target_type not in REPORTABLE:
             raise ModerationError(
@@ -217,9 +216,7 @@ class ModerationService:
 
         target = await self.model.get_target(target_type, target_id)
         if content_target:
-            found = target and not target["is_deleted"] and (
-                not community_id or str(target["community_id"]) == str(community_id)
-            )
+            found = target and not target["is_deleted"]
         else:
             found = target and target["visible"]
         if not found:
@@ -326,6 +323,8 @@ class ModerationService:
         remove_content: bool = False,
     ) -> Dict[str, Any]:
         moderator_id = str(moderator["id"])
+        if action == "ban_user" and not is_admin(moderator):
+            raise ModerationError(403, "ADMIN_ONLY", "Only admins can ban an account. Suspend it instead")
 
         async with self.conn.transaction():
             report = await self.model.get_report_for_update(report_id)
@@ -356,6 +355,8 @@ class ModerationService:
                     raise ModerationError(400, "OWN_ACCOUNT", "You can't take action against your own account")
                 if is_admin(author):
                     raise ModerationError(400, "ADMIN_ACCOUNT", "Admin accounts can't be warned, suspended or banned")
+                if is_security(author) and not is_admin(moderator):
+                    raise ModerationError(400, "TEAM_ACCOUNT", "Only admins can act on a VOCHE Team account")
 
             # 1. The content
             old_status = target["moderation_status"] if content_target else None

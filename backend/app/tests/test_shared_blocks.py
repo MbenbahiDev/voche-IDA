@@ -211,12 +211,14 @@ async def test_posts_are_hidden_or_deleted_not_resolved(client, setup):  # noqa:
     assert res.status_code == 400
 
 
-async def test_the_old_community_route_shares_the_same_rules(client, setup):  # noqa: F811
+async def test_the_old_community_report_routes_are_gone(client, setup):  # noqa: F811
     post = await make_post(client, setup["community_id"], setup["author"])
     body = {"target_type": "post", "target_id": post["post_id"], "reason": "spam"}
     old = f"{BASE}/community/{setup['community_id']}/report"
-    assert (await client.post(old, json=body, headers=setup["other"]["headers"])).status_code == 201
-    assert (await send(client, setup["other"], "post", post["post_id"])).status_code == 409
+    assert (await client.post(old, json=body, headers=setup["other"]["headers"])).status_code in (404, 405)
+    res = await client.get(f"{BASE}/community/admin/reports", headers=setup["admin"]["headers"])
+    assert res.status_code in (404, 405, 422)
+    assert (await send(client, setup["other"], "post", post["post_id"])).status_code == 201
 
 
 async def test_the_database_accepts_every_value_of_the_contract(client, setup):  # noqa: F811

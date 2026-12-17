@@ -40,11 +40,6 @@ class ReportReason(str, Enum):
     other = "other"
 
 
-class CommunityReportTarget(str, Enum):
-    post = "post"
-    comment = "comment"
-
-
 class CommunitySortOption(str, Enum):
     most_members = "most_members"
     most_posts = "most_posts"
@@ -190,13 +185,6 @@ class EditCommentRequest(BaseModel):
     content: str = Field(..., min_length=1)
 
 
-class ReportContentRequest(BaseModel):
-    target_type: CommunityReportTarget
-    target_id: UUID
-    reason: ReportReason
-    description: Optional[str] = None
-
-
 class ReportResponse(BaseModel):
     report_id: UUID
     reporter_id: UUID
@@ -208,38 +196,3 @@ class ReportResponse(BaseModel):
     created_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
-
-
-# --- Admin Report Management ---
-class ReportDetailResponse(BaseModel):
-    report_id: UUID
-    reporter_id: Optional[UUID] = None  # empty for reports raised by the automatic filter
-    reporter_name: Optional[str] = None
-    source: str = "user"
-    priority: str = "normal"
-    target_type: str
-    target_id: UUID
-    target_content: Optional[str] = None
-    reason: str
-    description: Optional[str] = None
-    status: str
-    moderator_id: Optional[UUID] = None
-    action_taken: Optional[str] = None
-    resolution_notes: Optional[str] = None
-    created_at: Optional[datetime] = None
-    resolved_at: Optional[datetime] = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class ReportListResponse(BaseModel):
-    reports: List[ReportDetailResponse]
-    total: int
-    page: int
-    limit: int
-
-
-class ResolveReportRequest(BaseModel):
-    status: str = Field(..., description="reviewed or resolved")
-    action_taken: Optional[str] = Field(None, description="approved, removed, warned, banned")
-    resolution_notes: Optional[str] = None

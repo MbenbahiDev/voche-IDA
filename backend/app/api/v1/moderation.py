@@ -2,14 +2,14 @@
 Reports, the moderation queue and decisions.
 
 Anyone signed in can report any content with POST /moderation/reports.
-The queue and decisions are for admins. Escalation tags (pharmacovigilance, legal) are for the
-VOCHE Team: Security and admins.
+The queue, decisions and escalation tags (pharmacovigilance, legal) are for the VOCHE Team:
+Security staff and admins. Only admins can ban an account.
 """
 from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status as http_status
-from app.core.roles import is_admin, is_security
+from app.core.roles import is_security
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.auth_middleware import auth_middleware
@@ -23,6 +23,7 @@ from app.schemas.moderation import (
     QueueResponse,
     QueueStatus,
     ReportPriority,
+    ReportSource,
     ReportTargetType,
     SetEscalationRequest,
 )
@@ -30,18 +31,6 @@ from app.schemas.community import ReportResponse
 from app.services.moderation_service import ModerationError, ModerationService
 
 router = APIRouter(prefix="/moderation", tags=["Moderation"])
-
-
-def _require_admin(current_user: dict = Depends(auth_middleware)) -> dict:
-    if not is_admin(current_user):
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "success": False,
-                "error": {"code": "FORBIDDEN", "message": "Admin access required"},
-            },
-        )
-    return current_user
 
 
 def _require_team(current_user: dict = Depends(auth_middleware)) -> dict:
@@ -95,10 +84,13 @@ async def moderation_queue(
     escalation: Optional[EscalationFilter] = Query(
         None, description="pharmacovigilance, legal, any (either tag) or waiting (tagged, not passed on yet)",
     ),
+    source: Optional[ReportSource] = Query(
+        None, description="user (reports from members) or auto_filter (flagged by the automatic checks)",
+    ),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     conn=Depends(get_connection),
-    current_user: dict = Depends(_require_admin),
+    current_user: dict = Depends(_require_team),
 ):
     """Reports to review, most urgent first, with the reported content and its author's history."""
     return await ModerationService(conn).queue(
@@ -106,6 +98,7 @@ async def moderation_queue(
         target_type=target_type.value if target_type else None,
         priority=priority.value if priority else None,
         escalation=escalation.value if escalation else None,
+        source=source.value if source else None,
         page=page,
         limit=limit,
     )
@@ -150,9 +143,9 @@ async def decide_report(
     report_id: UUID,
     request: DecideRequest,
     conn=Depends(get_connection),
-    current_user: dict = Depends(_require_admin),
+    current_user: dict = Depends(_require_team),
 ):
-    """Approve, hide or delete the reported content, or warn, suspend or ban its author.
+    """Approve, hide or delete the reported content, or warn, suspend or ban its author (ban: admins only).
 
     Only posts and comments can be hidden or deleted here. For anything else, approve_content
     dismisses the report and resolve_report closes it as dealt with.

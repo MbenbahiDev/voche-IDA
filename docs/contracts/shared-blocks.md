@@ -130,7 +130,7 @@ import { ReportButton } from '../components/blocks/ReportButton';
 
 It opens the report dialog and asks visitors to sign in first. Don't show it on the user's own content.
 
-The old `POST /api/v1/community/{community_id}/report` still works and follows the same rules. It will be removed once nothing uses it.
+The old community routes (`POST /api/v1/community/{community_id}/report` and `/api/v1/community/admin/reports`) were removed in milestone 2.4: use `POST /api/v1/moderation/reports` for any content.
 
 ## 4. Private files
 

@@ -448,7 +448,7 @@ async def test_report_post(client: AsyncClient, setup_test_db, auth_headers):
         "description": "Contains unverified medical claims",
     }
     report_res = await client.post(
-        f"/api/v1/community/{community_id}/report",
+        "/api/v1/moderation/reports",
         json=report_payload,
         headers=headers,
     )
@@ -484,7 +484,7 @@ async def test_auto_flag_after_3_reports(client: AsyncClient, setup_test_db, aut
 
     for i, t in enumerate(reporters):
         res = await client.post(
-            f"/api/v1/community/{community_id}/report",
+            "/api/v1/moderation/reports",
             json=report_payload,
             headers=auth_headers(t),
         )
@@ -502,167 +502,6 @@ async def test_report_requires_auth(client: AsyncClient, setup_test_db):
         "reason": "spam",
     }
     res = await client.post(
-        f"/api/v1/community/{community_id}/report", json=report_payload
+        "/api/v1/moderation/reports", json=report_payload
     )
     assert res.status_code in (401, 403)
-
-
-# ----------------------------------------------------------------------
-# Tests: Admin Report Management (global)
-# ----------------------------------------------------------------------
-@pytest.mark.asyncio
-async def test_admin_list_reports(client: AsyncClient, setup_test_db, auth_headers):
-    """Test admin listing reports with pagination."""
-    community_id = await seed_community()
-    token = await create_user(client, "report_user@example.com")
-    admin_token = await create_admin_user(client, "report_admin@example.com")
-    headers = auth_headers(token)
-    admin_headers = auth_headers(admin_token)
-
-    # Create post and report it
-    post_id = await create_post_in_community(
-        client, community_id, headers, "Reported Post For Admin"
-    )
-
-    await client.post(
-        f"/api/v1/community/{community_id}/report",
-        json={
-            "target_type": "post",
-            "target_id": post_id,
-            "reason": "spam",
-        },
-        headers=headers,
-    )
-
-    # Admin lists reports (global — no community_id in path)
-    res = await client.get(
-        "/api/v1/community/admin/reports?page=1&limit=10", headers=admin_headers
-    )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["total"] >= 1
-    assert len(data["reports"]) >= 1
-
-
-@pytest.mark.asyncio
-async def test_admin_list_reports_filter_status(client: AsyncClient, setup_test_db, auth_headers):
-    """Test admin filtering reports by status."""
-    admin_token = await create_admin_user(client, "filter_admin@example.com")
-    admin_headers = auth_headers(admin_token)
-
-    # Filter by pending
-    res = await client.get(
-        "/api/v1/community/admin/reports?report_status=pending",
-        headers=admin_headers,
-    )
-    assert res.status_code == 200
-
-    # Filter by resolved
-    res2 = await client.get(
-        "/api/v1/community/admin/reports?report_status=resolved",
-        headers=admin_headers,
-    )
-    assert res2.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_admin_resolve_report(client: AsyncClient, setup_test_db, auth_headers):
-    """Test admin resolving a report."""
-    community_id = await seed_community()
-    token = await create_user(client, "resolve_user@example.com")
-    admin_token = await create_admin_user(client, "resolve_admin@example.com")
-    headers = auth_headers(token)
-    admin_headers = auth_headers(admin_token)
-
-    # Create post and report
-    post_id = await create_post_in_community(
-        client, community_id, headers, "Post To Be Resolved By Admin"
-    )
-
-    report_res = await client.post(
-        f"/api/v1/community/{community_id}/report",
-        json={
-            "target_type": "post",
-            "target_id": post_id,
-            "reason": "harassment",
-        },
-        headers=headers,
-    )
-    report_id = report_res.json()["report_id"]
-
-    # Admin resolves report
-    resolve_res = await client.patch(
-        f"/api/v1/community/admin/reports/{report_id}",
-        json={
-            "status": "resolved",
-            "action_taken": "removed",
-            "resolution_notes": "Content violates community guidelines",
-        },
-        headers=admin_headers,
-    )
-    assert resolve_res.status_code == 200
-    data = resolve_res.json()["data"]
-    assert data["status"] == "resolved"
-    assert data["action_taken"] == "removed"
-    assert data["resolution_notes"] == "Content violates community guidelines"
-
-
-@pytest.mark.asyncio
-async def test_admin_delete_report(client: AsyncClient, setup_test_db, auth_headers):
-    """Test admin deleting a report."""
-    community_id = await seed_community()
-    token = await create_user(client, "delreport_user@example.com")
-    admin_token = await create_admin_user(client, "delreport_admin@example.com")
-    headers = auth_headers(token)
-    admin_headers = auth_headers(admin_token)
-
-    # Create post and report
-    post_id = await create_post_in_community(
-        client, community_id, headers, "Post For Report Deletion"
-    )
-
-    report_res = await client.post(
-        f"/api/v1/community/{community_id}/report",
-        json={
-            "target_type": "post",
-            "target_id": post_id,
-            "reason": "spam",
-        },
-        headers=headers,
-    )
-    report_id = report_res.json()["report_id"]
-
-    # Admin deletes report
-    del_res = await client.delete(
-        f"/api/v1/community/admin/reports/{report_id}",
-        headers=admin_headers,
-    )
-    assert del_res.status_code == 200
-    assert del_res.json()["success"] is True
-
-
-@pytest.mark.asyncio
-async def test_admin_reports_requires_admin(client: AsyncClient, setup_test_db, auth_headers):
-    """Test that report admin endpoints reject non-admin users."""
-    token = await create_user(client, "nonadmin@example.com")
-    headers = auth_headers(token)
-
-    # List reports
-    res = await client.get("/api/v1/community/admin/reports", headers=headers)
-    assert res.status_code == 403
-
-    # Resolve report
-    fake_id = str(uuid.uuid4())
-    res2 = await client.patch(
-        f"/api/v1/community/admin/reports/{fake_id}",
-        json={"status": "resolved"},
-        headers=headers,
-    )
-    assert res2.status_code == 403
-
-    # Delete report
-    res3 = await client.delete(
-        f"/api/v1/community/admin/reports/{fake_id}",
-        headers=headers,
-    )
-    assert res3.status_code == 403

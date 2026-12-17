@@ -18,6 +18,7 @@ from app.schemas.files import PrivateFileLink
 from app.schemas.verification import (
     CompanyGate, ManagedOrganisation, MyVerifications, VerificationDecision, VerificationItem, VerificationTarget,
 )
+from app.services.audit_service import AuditService
 from app.services.company_gate import company_status
 from app.services.verification_service import (
     can_open_document, decide_verification, document_link, submit_company, submit_organisation,
@@ -112,7 +113,12 @@ async def verification_document(
         raise HTTPException(status_code=404, detail="Document not found")
     if not await can_open_document(conn, current_user, request):
         raise HTTPException(status_code=403, detail="You do not have access to this document")
-    return await document_link(request["document_url"], "document")
+    link = await document_link(request["document_url"], "document")
+    await AuditService(conn).log_team_file_access(
+        current_user, "verification_document", "verification", str(verification_id),
+        owner_id=request.get("user_id"), details={"verification_type": request.get("target_type")},
+    )
+    return link
 
 
 # ----------------------------------------------------------------------

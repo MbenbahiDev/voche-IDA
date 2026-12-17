@@ -226,3 +226,202 @@ async def test_the_audit_log_can_only_grow(client, team):
         row = await conn.fetchrow("SELECT user_id, action, metadata FROM audit_logs WHERE log_id = $1", log_id)
     assert row["user_id"] is None
     assert row["action"] == "moderation.escalation_set"
+
+
+# ----------------------------------------------------------------------
+# What Security can do in the portal (milestone 2.4, part b)
+# ----------------------------------------------------------------------
+async def decide(client, user, report_id, **body):
+    return await client.post(f"{BASE}/moderation/reports/{report_id}/decide", json=body, headers=user["headers"])
+
+
+async def test_security_reviews_the_queue_but_only_admins_ban(client, team):
+    community_id = await make_community()
+    post = await make_post(client, community_id, team["patient"])
+    first = await report(client, team["other"], "post", post["post_id"], "spam")
+    assert (await client.get(f"{BASE}/moderation/queue", headers=team["patient"]["headers"])).status_code == 403
+
+    res = await decide(client, team["security"], first["report_id"], action="ban_user", reason="Spam")
+    assert res.status_code == 403
+    assert res.json()["detail"]["error"]["code"] == "ADMIN_ONLY"
+    res = await decide(client, team["security"], first["report_id"], action="hide_content", reason="Spam")
+    assert res.status_code == 200, res.text
+    assert await sql("SELECT moderation_status FROM forum_posts WHERE post_id = $1", post["post_id"], fetch="fetchval") == "hidden"
+
+    second = await report(client, team["other"], "user", team["patient"]["id"], "harassment")
+    res = await decide(client, team["security"], second["report_id"], action="suspend_user",
+                       reason="Repeated spam", duration_hours=24)
+    assert res.status_code == 200, res.text
+
+
+async def test_only_admins_act_on_voche_team_accounts(client, team):
+    colleague = await person(client, "colleague", "other", "security")
+    report_id = (await report(client, team["patient"], "user", colleague["id"], "harassment"))["report_id"]
+    res = await decide(client, team["security"], report_id, action="warn_user", reason="Rude reply")
+    assert res.status_code == 400
+    assert res.json()["detail"]["error"]["code"] == "TEAM_ACCOUNT"
+    assert (await decide(client, team["admin"], report_id, action="warn_user", reason="Rude reply")).status_code == 200
+
+
+async def test_flags_and_member_reports_are_listed_apart(client, team):
+    community_id = await make_community()
+    flagged = await make_post(client, community_id, team["patient"], content=SIDE_EFFECT_TEXT)
+    clean = await make_post(client, community_id, team["patient"])
+    await report(client, team["other"], "post", clean["post_id"], "spam")
+
+    flags = await queue(client, team["security"], source="auto_filter")
+    member_reports = await queue(client, team["security"], source="user")
+    assert [i["target_id"] for i in flags] == [flagged["post_id"]]
+    assert [i["target_id"] for i in member_reports] == [clean["post_id"]]
+
+
+async def test_security_reviews_resources_and_events(client, team):
+    resource_id = await sql(
+        """INSERT INTO resources (title, description, type, category, language, approval_status, submitted_by)
+           VALUES ('A guide waiting', 'A guide that waits for the VOCHE Team to review it.', 'document', 'General', 'en',
+                   'pending', $1) RETURNING resource_id""",
+        team["researcher"]["id"], fetch="fetchval",
+    )
+    assert (await client.get(f"{BASE}/resources/pending", headers=team["patient"]["headers"])).status_code == 403
+    pending = (await client.get(f"{BASE}/resources/pending", headers=team["security"]["headers"])).json()["data"]
+    assert [str(r["resource_id"]) for r in pending] == [str(resource_id)]
+    assert (await client.get(f"{BASE}/resources/{resource_id}", headers=team["security"]["headers"])).status_code == 200
+    res = await client.patch(f"{BASE}/resources/{resource_id}/approval", json={"decision": "approve"},
+                             headers=team["security"]["headers"])
+    assert res.status_code == 200, res.text
+    assert (await client.get(f"{BASE}/events/pending", headers=team["security"]["headers"])).status_code == 200
+
+
+async def test_the_overview_counts_what_waits_in_each_tab(client, team):
+    community_id = await make_community()
+    await make_post(client, community_id, team["patient"], content=SIDE_EFFECT_TEXT)
+    clean = await make_post(client, community_id, team["patient"])
+    await report(client, team["other"], "post", clean["post_id"], "medical_advice")
+
+    assert (await client.get(f"{BASE}/system/admin/overview", headers=team["patient"]["headers"])).status_code == 403
+    res = await client.get(f"{BASE}/system/admin/overview", headers=team["security"]["headers"])
+    assert res.status_code == 200, res.text
+    queues = res.json()["queues"]
+    assert queues["open_flags"] == 1
+    assert queues["open_member_reports"] == 1
+    assert queues["escalations_waiting"] == 2
+
+
+# ----------------------------------------------------------------------
+# The audit log: filters for the team, an export for admins
+# ----------------------------------------------------------------------
+async def audit(client, user, **params):
+    res = await client.get(f"{BASE}/system/audit-logs", params=params, headers=user["headers"])
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+async def test_the_team_reads_and_filters_the_audit_log(client, team):
+    community_id = await make_community()
+    post = await make_post(client, community_id, team["patient"])
+    report_id = (await report(client, team["other"], "post", post["post_id"], "spam"))["report_id"]
+    await escalate(client, team["security"], report_id, "legal", note="=HYPERLINK(\"http://x\")")
+    await decide(client, team["admin"], report_id, action="approve_content", reason="Fine")
+    async with PostgresDB.get_pool().acquire() as conn:
+        await AuditService(conn).log_action(user_id=team["patient"]["id"], action="trial_consent_signed",
+                                            target_type="trial", target_id=post["post_id"])
+
+    assert (await client.get(f"{BASE}/system/audit-logs", headers=team["patient"]["headers"])).status_code == 403
+    everything = await audit(client, team["security"])
+    assert "legal sign-off" in everything["meta"]["retention"]
+    assert {e["action"] for e in everything["data"]} >= {
+        "moderation.escalation_set", "moderation.approve_content", "trial_consent_signed",
+    }
+
+    team_only = await audit(client, team["security"], team_only="true")
+    assert {e["action"] for e in team_only["data"]} == {"moderation.escalation_set", "moderation.approve_content"}
+    assert {e["actor_role"] for e in team_only["data"]} == {"security", "admin"}
+
+    mine = await audit(client, team["security"], actor_id=team["security"]["id"])
+    assert [e["action"] for e in mine["data"]] == ["moderation.escalation_set"]
+    assert [e["action"] for e in (await audit(client, team["security"], category="trial"))["data"]] == ["trial_consent_signed"]
+    assert len((await audit(client, team["security"], search="HYPERLINK"))["data"]) == 1
+    assert (await audit(client, team["security"], date_to="2000-01-01"))["meta"]["total"] == 0
+    res = await client.get(f"{BASE}/system/audit-logs", params={"date_from": "2030-01-02", "date_to": "2030-01-01"},
+                           headers=team["security"]["headers"])
+    assert res.status_code == 422
+
+
+async def test_only_admins_export_the_audit_log_and_the_export_is_logged(client, team):
+    community_id = await make_community()
+    post = await make_post(client, community_id, team["patient"])
+    report_id = (await report(client, team["other"], "post", post["post_id"], "spam"))["report_id"]
+    await escalate(client, team["security"], report_id, "legal", note="=cmd|' /C calc'!A0")
+
+    url = f"{BASE}/system/audit-logs/export"
+    assert (await client.get(url, headers=team["security"]["headers"])).status_code == 403
+    res = await client.get(url, params={"team_only": "true"}, headers=team["admin"]["headers"])
+    assert res.status_code == 200, res.text
+    assert res.headers["content-type"].startswith("text/csv")
+    assert "voche-audit-log-" in res.headers["content-disposition"]
+    lines = res.text.lstrip("﻿").splitlines()
+    assert lines[0] == "time,person,role,action,target_type,target_id,details"
+    assert len(lines) == 2 and "moderation.escalation_set" in lines[1]
+    assert "Security" in lines[1] and "security" in lines[1]
+
+    [export] = await sql("SELECT user_id, metadata FROM audit_logs WHERE action = 'audit.exported'", fetch="fetch")
+    assert str(export["user_id"]) == team["admin"]["id"]
+    assert '"rows": 1' in export["metadata"] and '"team_only": "True"' in export["metadata"]
+
+
+def test_csv_cells_cant_run_as_formulas():
+    from app.services.admin_service import _cell
+    assert _cell("=SUM(A1)") == "'=SUM(A1)"
+    assert _cell("@foo") == "'@foo"
+    assert _cell("plain text") == "plain text"
+    assert _cell(None) == ""
+
+
+# ----------------------------------------------------------------------
+# Staff actions that are now recorded
+# ----------------------------------------------------------------------
+async def actions(user_id):
+    return [r["action"] for r in await sql(
+        "SELECT action FROM audit_logs WHERE user_id = $1 ORDER BY created_at", user_id, fetch="fetch",
+    )]
+
+
+async def test_opening_someone_elses_private_file_is_recorded(client, team):
+    from app.tests.test_verifications import organisation, send_organisation
+    org_id = await organisation("Patients United", "patient_group", admin=team["other"])
+    verification = (await send_organisation(client, team["other"], org_id)).json()
+    url = f"{BASE}/verifications/{verification['verification_id']}/document"
+
+    assert (await client.get(url, headers=team["other"]["headers"])).status_code == 200  # their own: not recorded
+    assert await actions(team["other"]["id"]) == []
+    assert (await client.get(url, headers=team["security"]["headers"])).status_code == 200
+    row = await sql("SELECT target_type, target_id, metadata FROM audit_logs WHERE action = 'file.opened'", fetch="fetchrow")
+    assert row["target_type"] == "verification" and str(row["target_id"]) == verification["verification_id"]
+    assert '"file": "verification_document"' in row["metadata"]
+    assert team["other"]["id"] in row["metadata"]
+
+
+async def test_an_admin_changing_someone_elses_post_is_recorded(client, team):
+    community_id = await make_community()
+    post = await make_post(client, community_id, team["patient"])
+    base = f"{BASE}/community/{community_id}"
+    res = await client.patch(f"{base}/posts/{post['post_id']}", json={"title": "Edited by the team"},
+                             headers=team["admin"]["headers"])
+    assert res.status_code == 200, res.text
+    res = await client.patch(f"{base}/posts/{post['post_id']}", json={"title": "Edited by me again"},
+                             headers=team["patient"]["headers"])
+    assert res.status_code == 200, res.text
+    assert (await client.delete(f"{base}/posts/{post['post_id']}", headers=team["admin"]["headers"])).status_code == 200
+
+    assert await actions(team["admin"]["id"]) == ["moderation.post_edited", "moderation.post_deleted"]
+    assert await actions(team["patient"]["id"]) == []
+
+
+async def test_announcements_are_recorded(client, team):
+    res = await client.post(f"{BASE}/system/announce", json={
+        "title": "Planned maintenance", "message": "VOCHE will be unavailable on Sunday from 2 to 3 am.",
+    }, headers=team["admin"]["headers"])
+    assert res.status_code == 200, res.text
+    row = await sql("SELECT action, metadata FROM audit_logs WHERE user_id = $1", team["admin"]["id"], fetch="fetchrow")
+    assert row["action"] == "system.announcement_sent"
+    assert '"scope": "global"' in row["metadata"]
