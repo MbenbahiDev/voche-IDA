@@ -308,6 +308,13 @@ class NotificationService:
                 "message": data.get("message", "There is an update on a Request."),
                 "link": data.get("link"),
             },
+
+            # Connections (the connection service writes the wording)
+            NotificationType.CONNECTION_UPDATE: {
+                "title": data.get("title", "Connection update"),
+                "message": data.get("message", "There is an update on one of your connections."),
+                "link": data.get("link"),
+            },
         }
 
         # Fallback to old keys for backward compatibility or Phase 2 types if needed

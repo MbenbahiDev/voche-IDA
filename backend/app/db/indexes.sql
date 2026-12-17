@@ -461,6 +461,20 @@ CREATE INDEX IF NOT EXISTS idx_demand_logs_request_type ON marketplace_demand_lo
 -- INDEXES CREATION COMPLETE
 -- ============================================================================
 
+-- Connections and messaging (migration 014)
+CREATE UNIQUE INDEX IF NOT EXISTS unique_connection_pair
+    ON user_connections (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id));
+CREATE UNIQUE INDEX IF NOT EXISTS unique_direct_channel
+    ON chat_channels (direct_key, COALESCE(request_id, '00000000-0000-0000-0000-000000000000'::uuid))
+    WHERE channel_type = 'direct';
+CREATE INDEX IF NOT EXISTS idx_user_connections_addressee ON user_connections(addressee_id, status);
+CREATE INDEX IF NOT EXISTS idx_user_connections_requester ON user_connections(requester_id, status);
+CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked ON user_blocks(blocked_id);
+CREATE INDEX IF NOT EXISTS idx_chat_channels_request ON chat_channels(request_id);
+CREATE INDEX IF NOT EXISTS idx_chat_members_user ON chat_members(user_id);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_channel ON direct_messages(channel_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_sender ON direct_messages(sender_id, created_at DESC);
+
 -- Performance Statistics
 -- Run ANALYZE after index creation to update query planner statistics
 ANALYZE;
