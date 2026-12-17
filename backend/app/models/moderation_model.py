@@ -79,6 +79,17 @@ REPORTABLE: Dict[str, Reportable] = {
         """,
         link="/requests/{id}",
     ),
+    # Messages are private: no link. Only people in the chat can report one (moderation_service checks it),
+    # and the report keeps a copy of the text, so it stays for Security even if the sender deletes it.
+    "message": Reportable(
+        """
+        SELECT dm.id AS target_id, dm.sender_id AS author_id, dm.channel_id,
+               CASE WHEN c.channel_type = 'group_chat' THEN 'Message in a group chat' ELSE 'Message in a chat' END AS title,
+               dm.body AS content, NOT dm.is_deleted AS visible
+        FROM direct_messages dm JOIN chat_channels c ON c.id = dm.channel_id
+        WHERE dm.id = ANY($1::uuid[])
+        """
+    ),
 }
 
 

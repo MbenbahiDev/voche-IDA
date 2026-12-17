@@ -138,7 +138,12 @@ export function useLiveNotifications() {
       // The token goes in the first message, not the URL, so it never lands in server logs
       ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token }));
       ws.onmessage = event => {
-        let message: { type?: string; notification?: Notification };
+        let message: {
+          type?: string;
+          notification?: Notification;
+          channel_id?: string;
+          message?: { is_mine?: boolean; body?: string | null; sender?: { display_name?: string } | null };
+        };
         try {
           message = JSON.parse(event.data);
         } catch {
@@ -155,6 +160,20 @@ export function useLiveNotifications() {
           }, PING_INTERVAL_MS);
         } else if (message.type === 'notification' && message.notification) {
           receive(message.notification);
+        } else if (message.type === 'chat_message' || message.type === 'chat_message_deleted') {
+          // Chats, the open conversation and the unread badge all live under ['messaging']
+          queryClient.invalidateQueries({ queryKey: ['messaging'] });
+          const chat = message.channel_id;
+          const onThatChat = window.location.pathname === '/messages'
+            && new URLSearchParams(window.location.search).get('chat') === chat;
+          if (message.type === 'chat_message' && message.message && !message.message.is_mine && !onThatChat) {
+            const body = message.message.body ?? '';
+            toast(`New message from ${message.message.sender?.display_name ?? 'a member'}`, {
+              description: body.length > 120 ? `${body.slice(0, 117)}...` : body,
+              duration: 5000,
+              action: { label: 'Open', onClick: () => navigateRef.current(`/messages?chat=${chat}`) },
+            });
+          }
         }
       };
       ws.onclose = event => {

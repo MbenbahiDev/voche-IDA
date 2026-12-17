@@ -1,11 +1,15 @@
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, FileText, Loader2, Sparkles, Star, Undo2, X } from 'lucide-react';
+import { Check, FileText, Loader2, MessagesSquare, Sparkles, Star, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Skeleton } from '../ui/skeleton';
 import { TrustBadge } from '../blocks/TrustBadge';
 import { AnswerStatusBadge } from './RequestBadges';
+import { MessageButton } from '../messaging/MessageButton';
+import { MESSAGING_KEY } from '../../hooks/useMessaging';
+import { messagingService } from '../../services/messagingService';
 import { requestService } from '../../services/requestService';
 import { openPrivateFile } from '../../lib/privateLinks';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
@@ -28,6 +32,7 @@ interface RequestAnswersProps {
 
 /** The answers to a Request, for its author and the VOCHE Team. */
 export function RequestAnswers({ request, mode }: RequestAnswersProps) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { handleError } = useErrorHandler();
   const answers = useQuery({
@@ -58,6 +63,22 @@ export function RequestAnswers({ request, mode }: RequestAnswersProps) {
     onError: (error) => handleError(error, 'The suggestion could not be saved.'),
   });
 
+  // The author's group chat for this Request, if there is one
+  const chats = useQuery({
+    queryKey: [...MESSAGING_KEY, 'list'],
+    queryFn: messagingService.chats,
+    enabled: mode === 'author',
+  });
+  const groupChat = chats.data?.find(c => c.channel_type === 'group_chat' && c.request?.id === request.id);
+  const startGroup = useMutation({
+    mutationFn: (memberIds: string[]) => messagingService.createGroup(request.id, memberIds),
+    onSuccess: chat => {
+      queryClient.invalidateQueries({ queryKey: MESSAGING_KEY });
+      navigate(`/messages?chat=${chat.id}`);
+    },
+    onError: (error) => handleError(error, 'The group chat could not be started.'),
+  });
+
   const openFile = (answer: RequestAnswer, fileId: string) => {
     openPrivateFile(() => requestService.answerFileLink(request.id, answer.id, fileId))
       .catch(error => handleError(error, 'The file could not be opened.'));
@@ -84,6 +105,22 @@ export function RequestAnswers({ request, mode }: RequestAnswersProps) {
           {request.matched_count} of {request.participants_needed} {request.participants_needed === 1 ? 'place' : 'places'} filled
         </p>
       </div>
+      {mode === 'author' && (() => {
+        const matched = (answers.data ?? []).filter(a => a.status === 'matched' && a.responder?.id).map(a => a.responder!.id as string);
+        if (groupChat) {
+          return (
+            <Button size="sm" variant="outline" className="cursor-pointer" onClick={() => navigate(`/messages?chat=${groupChat.id}`)}>
+              <MessagesSquare /> Open the group chat
+            </Button>
+          );
+        }
+        return matched.length > 0 ? (
+          <Button size="sm" variant="outline" className="cursor-pointer" disabled={startGroup.isPending} onClick={() => startGroup.mutate(matched)}>
+            {startGroup.isPending ? <Loader2 className="animate-spin" /> : <MessagesSquare />}
+            Start a group chat with the {matched.length === 1 ? 'person' : `${matched.length} people`} you matched
+          </Button>
+        ) : null;
+      })()}
       {mode === 'author' && listed && (
         <p className="text-sm text-muted-foreground">
           Shortlist the answers you like, then match the people you choose. When every place is filled, the Request closes
@@ -121,6 +158,10 @@ export function RequestAnswers({ request, mode }: RequestAnswersProps) {
                       </Button>
                     ))}
                   </div>
+                )}
+
+                {mode === 'author' && answer.responder?.id && answer.status !== 'withdrawn' && (
+                  <MessageButton userId={answer.responder.id} requestId={request.id} variant="ghost" />
                 )}
 
                 {listed && mode === 'author' && answer.status !== 'declined' && answer.status !== 'withdrawn' && (

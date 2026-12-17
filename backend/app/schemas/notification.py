@@ -47,6 +47,7 @@ class NotificationType(str, Enum):
 
     # Requests: the Security check, answers, matches and deadlines
     REQUEST_UPDATE = "request_update"
+    CONNECTION_UPDATE = "connection_update"
 
 
 # ── Request Schemas ──────────────────────────────────────────────────────────

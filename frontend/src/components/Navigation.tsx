@@ -19,13 +19,15 @@ import {
   ShieldCheck,
   ShieldAlert,
   BellDot,
-  ClipboardList
+  ClipboardList,
+  MessageSquare
 } from "lucide-react";
 
 import { useTheme } from "../contexts/ThemeContext";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "sonner";
 import { useNotificationFeed } from "../hooks/useNotifications";
+import { useUnreadMessages } from "../hooks/useMessaging";
 
 import {
   DropdownMenu,
@@ -83,9 +85,11 @@ export default function Navigation() {
 
   const { data: notifData } = useNotificationFeed();
   const unreadCount = isAuthenticated ? notifData?.unread_count ?? 0 : 0;
+  const { data: unreadMessages } = useUnreadMessages();
+  const messageCount = isAuthenticated ? unreadMessages?.unread ?? 0 : 0;
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2.5 px-6 py-2.5 rounded-full text-[11px] font-black uppercase tracking-[0.1em] transition-all duration-500 cursor-pointer
+    `flex items-center gap-2.5 px-3.5 2xl:px-6 py-2.5 rounded-full text-[11px] font-black uppercase tracking-[0.1em] transition-all duration-500 cursor-pointer
    ${isActive
       ? "bg-primary-color text-primary-foreground shadow-2xl shadow-primary-color/30 scale-105"
       : "text-foreground/70 hover:text-primary-color hover:bg-primary-color/10 hover:scale-105 active:scale-95"
@@ -123,9 +127,11 @@ export default function Navigation() {
             to={path}
             end={path === "/"}
             className={navLinkClass}
+            title={label}
           >
-            <Icon className="w-4 h-4 opacity-80" />
-            {label}
+            <Icon className="w-4 h-4 opacity-80" aria-hidden="true" />
+            {/* Icons only until the screen is wide enough for every label */}
+            <span className="sr-only 2xl:not-sr-only">{label}</span>
           </NavLink>
         ))}
       </nav>
@@ -145,6 +151,23 @@ export default function Navigation() {
               : <Moon size={20} className="text-primary-color group-hover:-rotate-12 transition-transform duration-700" />
             }
           </Button>
+
+          {isAuthenticated && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={messageCount > 0 ? `Messages, ${messageCount} unread` : 'Messages'}
+              className="relative rounded-full w-12 h-12 transition-colors border-0 cursor-pointer bg-background/40 hover:bg-background shadow-sm"
+              onClick={() => navigate('/messages')}
+            >
+              <MessageSquare size={20} className="text-foreground/70" />
+              {messageCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary-color text-white text-[10px] font-bold flex items-center justify-center shadow">
+                  {messageCount > 99 ? '99+' : messageCount}
+                </span>
+              )}
+            </Button>
+          )}
 
           {isAuthenticated && (
             <Button
@@ -243,6 +266,13 @@ export default function Navigation() {
                   </div>
                   <span className="font-bold text-xs">Notifications</span>
                   {unreadCount > 0 && <Badge variant="destructive" className="ml-auto h-5 px-1.5 min-w-[20px] justify-center text-[10px]">{unreadCount}</Badge>}
+                </DropdownMenuItem>
+
+                <DropdownMenuItem onClick={() => navigate("/messages")}
+                  className="px-4 py-2.5 rounded-xl focus:bg-primary-color/10 focus:text-primary-color cursor-pointer transition-colors gap-3">
+                  <MessageSquare className="h-4 w-4 opacity-70" />
+                  <span className="font-bold text-xs">Messages</span>
+                  {messageCount > 0 && <Badge variant="destructive" className="ml-auto h-5 px-1.5 min-w-[20px] justify-center text-[10px]">{messageCount}</Badge>}
                 </DropdownMenuItem>
               </div>
 

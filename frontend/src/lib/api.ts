@@ -67,6 +67,33 @@ export const REQUESTS = {
   FEEDBACK: (id: string) => `${API_BASE}/requests/${id}/feedback`,
 };
 
+// Connections, blocks and who can message me
+export const CONNECTIONS = {
+  LIST: `${API_BASE}/connections`,
+  REQUESTS: `${API_BASE}/connections/requests`,
+  ACCEPT: (id: string) => `${API_BASE}/connections/${id}/accept`,
+  DECLINE: (id: string) => `${API_BASE}/connections/${id}/decline`,
+  BY_ID: (id: string) => `${API_BASE}/connections/${id}`,
+  BLOCKS: `${API_BASE}/connections/blocks`,
+  BLOCK: (userId: string) => `${API_BASE}/connections/blocks/${userId}`,
+};
+
+// Chats and messages
+export const MESSAGING = {
+  SETTINGS: `${API_BASE}/messaging/settings`,
+  PERSON: (userId: string) => `${API_BASE}/messaging/people/${userId}`,
+  CHATS: `${API_BASE}/messaging/chats`,
+  UNREAD: `${API_BASE}/messaging/unread`,
+  DIRECT: `${API_BASE}/messaging/chats/direct`,
+  GROUP: `${API_BASE}/messaging/chats/group`,
+  CHAT: (id: string) => `${API_BASE}/messaging/chats/${id}`,
+  MEMBERS: (id: string) => `${API_BASE}/messaging/chats/${id}/members`,
+  MEMBER: (id: string, userId: string) => `${API_BASE}/messaging/chats/${id}/members/${userId}`,
+  READ: (id: string) => `${API_BASE}/messaging/chats/${id}/read`,
+  MESSAGES: (id: string) => `${API_BASE}/messaging/chats/${id}/messages`,
+  MESSAGE: (id: string, messageId: string) => `${API_BASE}/messaging/chats/${id}/messages/${messageId}`,
+};
+
 export const MODERATION = {
   REPORT: `${API_BASE}/moderation/reports`,
   QUEUE: `${API_BASE}/moderation/queue`,

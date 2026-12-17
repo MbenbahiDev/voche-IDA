@@ -9,6 +9,7 @@ import TrialDetail from "./pages/Trials/TrialDetail";
 import Requests from './pages/Requests/Requests';
 import RequestDetail from './pages/Requests/RequestDetail';
 import RequestForm from './pages/Requests/RequestForm';
+import Messages from './pages/Messages/Messages';
 import Community from './pages/Community/Community';
 import PostDetails from './pages/Community/PostDetails';
 import Resources from './pages/Resources/Resources';
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="/patientdashboard" element={<PatientDashboard />} />
         <Route path="/hcpdashboard" element={<HCPDashboard />} />
         <Route path="/notifications" element={<Notifications />} />
+        <Route path="/messages" element={<Messages />} />
         <Route path="/admin" element={<AdminDashboard />} />
         <Route path="/surveys" element={<Surveys />} />
         <Route path="/surveys/manage" element={<SurveyBuilder />} />

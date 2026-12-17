@@ -53,6 +53,8 @@ CREATE TABLE users (
     user_type VARCHAR(50),                       -- one of 9 types, see check_user_type (NULL until chosen during onboarding)
     user_type_needs_review BOOLEAN NOT NULL DEFAULT FALSE, -- asked to choose their type again (former organisation members)
     platform_role VARCHAR(20) NOT NULL DEFAULT 'user', -- user, security, admin (the VOCHE Team)
+    message_permission VARCHAR(20) NOT NULL DEFAULT 'same_community', -- who can start a chat: everyone, same_community, connections, nobody
+    message_digest_sent_at TIMESTAMPTZ, -- when we last emailed them about unread messages
     audience VARCHAR(20) GENERATED ALWAYS AS (     -- worked out from user_type, see app/core/roles.py
         CASE user_type
             WHEN 'patient' THEN 'patient'
@@ -103,6 +105,7 @@ CREATE TABLE users (
         'civil_society', 'policymaker', 'industry', 'other'
     )),
     CONSTRAINT check_platform_role CHECK (platform_role IN ('user', 'security', 'admin')),
+    CONSTRAINT check_message_permission CHECK (message_permission IN ('everyone', 'same_community', 'connections', 'nobody')),
     CONSTRAINT check_user_status CHECK (status IN ('active', 'onboarding', 'suspended', 'pending', 'deleted'))
 );
 
@@ -1309,7 +1312,7 @@ CREATE TABLE notifications (
         'community_reply', 'community_like', 
         'event_reminder', 'event_update', 'org_request_update', 
         'resource_update', 'survey_available', 'system_announcement',
-        'verification_update', 'moderation_action', 'request_update'
+        'verification_update', 'moderation_action', 'request_update', 'connection_update'
     ))
 );
 
@@ -1584,6 +1587,68 @@ CREATE TABLE IF NOT EXISTS marketplace_demand_logs (
     has_compensation BOOLEAN NOT NULL DEFAULT FALSE,
     is_sponsored BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================================
+-- CONNECTIONS AND MESSAGING (migration 014)
+-- ============================================================================
+
+-- Who may contact whom is decided in services/messaging_rules.py: message_permission, blocks,
+-- and the firewall between companies and patients or caregivers (only inside an approved Request).
+
+CREATE TABLE IF NOT EXISTS user_connections (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    requester_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    addressee_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    responded_at TIMESTAMPTZ,
+    CONSTRAINT check_connection_status CHECK (status IN ('pending', 'accepted', 'declined')),
+    CONSTRAINT check_connection_not_self CHECK (requester_id <> addressee_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_blocks (
+    blocker_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (blocker_id, blocked_id),
+    CONSTRAINT check_block_not_self CHECK (blocker_id <> blocked_id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_channels (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    channel_type VARCHAR(20) NOT NULL,
+    request_id UUID REFERENCES requests(id) ON DELETE SET NULL,
+    direct_key VARCHAR(80),                 -- direct chats: the two people's ids, in order
+    title VARCHAR(150),
+    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_message_at TIMESTAMPTZ,
+    CONSTRAINT check_channel_type CHECK (channel_type IN ('direct', 'group_chat', 'community_chat')),
+    CONSTRAINT check_direct_key CHECK ((channel_type = 'direct') = (direct_key IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS chat_members (
+    channel_id UUID NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role VARCHAR(20) NOT NULL DEFAULT 'member',  -- owner: runs a group chat
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_read_at TIMESTAMPTZ,
+    PRIMARY KEY (channel_id, user_id),
+    CONSTRAINT check_chat_member_role CHECK (role IN ('owner', 'member'))
+);
+
+CREATE TABLE IF NOT EXISTS direct_messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    channel_id UUID NOT NULL REFERENCES chat_channels(id) ON DELETE CASCADE,
+    sender_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    body TEXT NOT NULL,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT check_message_body CHECK (is_deleted OR char_length(body) BETWEEN 1 AND 4000)
 );
 
 

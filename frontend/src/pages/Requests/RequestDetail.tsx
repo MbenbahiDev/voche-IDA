@@ -16,6 +16,7 @@ import { AnswerStatusBadge, RequestStatusBadge, RequestTypeBadge } from '../../c
 import { AnswerForm } from '../../components/requests/AnswerForm';
 import { RequestAnswers } from '../../components/requests/RequestAnswers';
 import { RequestRatings } from '../../components/requests/RequestRatings';
+import { MessageButton } from '../../components/messaging/MessageButton';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
 import { requestService } from '../../services/requestService';
@@ -176,6 +177,9 @@ function ResponderPanel({ request }: { request: MarketRequest }) {
           {status === 'declined' && 'Your answer wasn\'t chosen this time. Thank you for answering.'}
           {status === 'withdrawn' && 'You withdrew your answer.'}
         </p>
+        {status !== 'withdrawn' && request.posted_by?.id && (
+          <MessageButton userId={request.posted_by.id} requestId={request.id} label="Message the author" className="w-full" />
+        )}
         <Link to="/requests?tab=answers" className="text-sm font-medium text-primary-color hover:underline">See all my answers</Link>
         {canWithdraw && (
           <ConfirmButton label="Withdraw my answer" confirmLabel="Withdraw" icon={<Undo2 />} pending={withdraw.isPending} destructive
