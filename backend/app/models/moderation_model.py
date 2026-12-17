@@ -71,6 +71,14 @@ REPORTABLE: Dict[str, Reportable] = {
         """,
         link="/resources/{id}",
     ),
+    "request": Reportable(
+        """
+        SELECT id AS target_id, posted_by_user_id AS author_id, title, description AS content,
+               status NOT IN ('draft', 'pending_security_check', 'changes_requested', 'rejected') AS visible
+        FROM requests WHERE id = ANY($1::uuid[])
+        """,
+        link="/requests/{id}",
+    ),
 }
 
 

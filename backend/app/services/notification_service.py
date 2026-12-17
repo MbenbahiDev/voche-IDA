@@ -301,6 +301,13 @@ class NotificationService:
                 "message": data.get("message", "There is an update on your licence verification."),
                 "link": data.get("link"),
             },
+
+            # Requests (the Request service writes the wording)
+            NotificationType.REQUEST_UPDATE: {
+                "title": data.get("title", "Request update"),
+                "message": data.get("message", "There is an update on a Request."),
+                "link": data.get("link"),
+            },
         }
 
         # Fallback to old keys for backward compatibility or Phase 2 types if needed

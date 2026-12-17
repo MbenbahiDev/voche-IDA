@@ -20,6 +20,8 @@ export interface AdminOverview {
     pending_verifications: number;
     pending_resources: number;
     pending_events: number;
+    /** Requests waiting for the Security check */
+    pending_requests: number;
   };
   users: {
     total: number;

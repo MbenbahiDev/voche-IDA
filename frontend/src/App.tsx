@@ -6,6 +6,9 @@ import AuthLayout from "./components/AuthLayout";
 import Home from './pages/Home';
 import Trials from './pages/Trials/Trials';
 import TrialDetail from "./pages/Trials/TrialDetail";
+import Requests from './pages/Requests/Requests';
+import RequestDetail from './pages/Requests/RequestDetail';
+import RequestForm from './pages/Requests/RequestForm';
 import Community from './pages/Community/Community';
 import PostDetails from './pages/Community/PostDetails';
 import Resources from './pages/Resources/Resources';
@@ -47,6 +50,10 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/trials" element={<Trials />} />
         <Route path="/trials/:id" element={<TrialDetail />} />
+        <Route path="/requests" element={<Requests />} />
+        <Route path="/requests/new" element={<RequestForm />} />
+        <Route path="/requests/:id" element={<RequestDetail />} />
+        <Route path="/requests/:id/edit" element={<RequestForm />} />
         <Route path="/community" element={<Community />} />
         <Route path="/community/:communityId/posts/:postId" element={<PostDetails />} />
         <Route path="/resources" element={<Resources />} />

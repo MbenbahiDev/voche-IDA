@@ -1,32 +1,35 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { BadgeCheck, BookOpen, Loader2, ServerCog, ShieldAlert } from 'lucide-react';
+import { BadgeCheck, BookOpen, Handshake, Loader2, ServerCog, ShieldAlert } from 'lucide-react';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { adminService } from '../../services/adminService';
 import ApprovalsQueue from './ApprovalsQueue';
 import ModerationQueue from './ModerationQueue';
+import RequestsPanel from './RequestsPanel';
 import SystemPanel from './SystemPanel';
 import VerificationQueue from './VerificationQueue';
 
-type TabId = 'moderation' | 'verifications' | 'approvals' | 'system';
+type TabId = 'moderation' | 'verifications' | 'requests' | 'approvals' | 'system';
 
 const TABS: { id: TabId; label: string; icon: ReactNode }[] = [
   { id: 'moderation', label: 'Moderation queue', icon: <ShieldAlert size={16} /> },
   { id: 'verifications', label: 'Verifications', icon: <BadgeCheck size={16} /> },
+  { id: 'requests', label: 'Requests', icon: <Handshake size={16} /> },
   { id: 'approvals', label: 'Resources & events', icon: <BookOpen size={16} /> },
   { id: 'system', label: 'System & audit log', icon: <ServerCog size={16} /> },
 ];
 
-/** The admin portal at /admin: moderation, verifications, approvals, and system health with the audit log.
- * Security staff only see the verifications for now. */
+/** The admin portal at /admin: moderation, verifications, the Requests' Security check, approvals, and system
+ * health with the audit log. Security staff see the verifications and the Requests. */
 export default function AdminDashboard() {
   const { user, isAuthenticated, isLoading } = useAuthContext();
   const [params, setParams] = useSearchParams();
   const isAdmin = user?.platform_role === 'admin';
   const isSecurity = isAdmin || user?.platform_role === 'security';
-  const tabs = isAdmin ? TABS : TABS.filter(t => t.id === 'verifications');
+  const SECURITY_TABS: TabId[] = ['verifications', 'requests'];
+  const tabs = isAdmin ? TABS : TABS.filter(t => SECURITY_TABS.includes(t.id));
 
   const overview = useQuery({
     queryKey: ['admin', 'overview'],
@@ -52,17 +55,18 @@ export default function AdminDashboard() {
   const counts: Partial<Record<TabId, number>> = queues ? {
     moderation: queues.open_reports,
     verifications: queues.pending_verifications,
+    requests: queues.pending_requests,
     approvals: queues.pending_resources + queues.pending_events,
   } : {};
-  const waiting = (counts.moderation ?? 0) + (counts.verifications ?? 0) + (counts.approvals ?? 0);
+  const waiting = (counts.moderation ?? 0) + (counts.verifications ?? 0) + (counts.requests ?? 0) + (counts.approvals ?? 0);
 
   return (
     <div className="container mx-auto p-4 md:p-8 max-w-6xl animate-in fade-in duration-500">
       <PageHeader
         title={isAdmin ? 'Admin portal' : 'VOCHE Team / Security'}
         description={isAdmin
-          ? 'Review reported content, verifications, and what members submit, and keep an eye on the platform.'
-          : 'Check the licences, organisations and company accounts sent for verification.'}
+          ? 'Review reported content, verifications, Requests and what members submit, and keep an eye on the platform.'
+          : 'Check verifications and the Requests that need the Security check, and see what the marketplace is asked for.'}
         badgeText={queues ? (waiting ? `${waiting} waiting for review` : 'All caught up') : isAdmin ? 'Administrator' : 'Security'}
       />
 
@@ -103,6 +107,7 @@ export default function AdminDashboard() {
       <div className="mt-6" role="tabpanel">
         {tab === 'moderation' && <ModerationQueue />}
         {tab === 'verifications' && <VerificationQueue />}
+        {tab === 'requests' && <RequestsPanel waiting={queues?.pending_requests} />}
         {tab === 'approvals' && <ApprovalsQueue resourceCount={queues?.pending_resources} eventCount={queues?.pending_events} />}
         {tab === 'system' && <SystemPanel overview={overview.data} loading={overview.isLoading} />}
       </div>

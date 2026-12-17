@@ -46,6 +46,27 @@ export const VERIFICATIONS = {
   DOCUMENT: (id: string) => `${API_BASE}/verifications/${id}/document`,
 };
 
+// The Request marketplace: posting, the Security check, answers, matches and ratings
+export const REQUESTS = {
+  LIST: `${API_BASE}/requests`,
+  MINE: `${API_BASE}/requests/mine`,
+  MY_ANSWERS: `${API_BASE}/requests/responses/mine`,
+  REVIEW_QUEUE: `${API_BASE}/requests/review`,
+  DEMAND: `${API_BASE}/requests/demand`,
+  BY_ID: (id: string) => `${API_BASE}/requests/${id}`,
+  SUBMIT: (id: string) => `${API_BASE}/requests/${id}/submit`,
+  CANCEL: (id: string) => `${API_BASE}/requests/${id}/cancel`,
+  CLOSE: (id: string) => `${API_BASE}/requests/${id}/close`,
+  REVIEW: (id: string) => `${API_BASE}/requests/${id}/review`,
+  ANSWERS: (id: string) => `${API_BASE}/requests/${id}/responses`,
+  DECIDE: (id: string, answerId: string) => `${API_BASE}/requests/${id}/responses/${answerId}/decision`,
+  WITHDRAW: (id: string, answerId: string) => `${API_BASE}/requests/${id}/responses/${answerId}/withdraw`,
+  SUGGEST: (id: string, answerId: string) => `${API_BASE}/requests/${id}/responses/${answerId}/suggest`,
+  ANSWER_FILE: (id: string, answerId: string, fileId: string) =>
+    `${API_BASE}/requests/${id}/responses/${answerId}/files/${fileId}`,
+  FEEDBACK: (id: string) => `${API_BASE}/requests/${id}/feedback`,
+};
+
 export const MODERATION = {
   REPORT: `${API_BASE}/moderation/reports`,
   QUEUE: `${API_BASE}/moderation/queue`,

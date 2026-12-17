@@ -58,7 +58,7 @@ async def test_overview_counts_what_waits_for_review(client, people):
     body = res.json()
     assert body["queues"] == {
         "open_reports": 1, "critical_reports": 0, "pending_licences": 1, "pending_verifications": 1,
-        "pending_resources": 0, "pending_events": 0,
+        "pending_resources": 0, "pending_events": 0, "pending_requests": 0,
     }
     assert body["users"]["total"] == 4
     assert body["users"]["by_role"] == {"security": 0, "admin": 1}

@@ -507,7 +507,7 @@ async def seed_db(conn):
     for o in orgs_data:
         oid = await conn.fetchval("""
             INSERT INTO organizations (org_id, org_name, org_type, country, description, website, contact_email, membership_status, member_count, verification_status)
-            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 0, CASE WHEN $7 = 'verified' THEN 'verified' ELSE 'unverified' END)
+            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 0, CASE WHEN $7::varchar = 'verified' THEN 'verified' ELSE 'unverified' END)
             RETURNING org_id
         """, o["name"], o["type"], o["country"], o["description"], o["website"], o["email"], o["membership_status"])
         org_ids.append(oid)
@@ -886,5 +886,84 @@ async def seed_db(conn):
             VALUES ($1, $2, $3, 'Patient may meet the age and diagnosis criteria. Please review.', 'sent')
         """, trial_ids[0], user_ids["hcp"], user_ids["patient"])
         logger.info("✅ Trial referral sample seeded.")
+
+    # ------------------------------------------------------------------
+    # 13. SEED REQUESTS (the marketplace)
+    # ------------------------------------------------------------------
+    # Two open Requests from the doctor (one with an answer), and a sponsored one from the
+    # company rep waiting for the Security check, so the admin portal's Requests tab has work.
+    if user_ids.get("hcp") and user_ids.get("admin"):
+        from app.models.request_model import RequestModel
+
+        requests_model = RequestModel(conn)
+        samples = [
+            {
+                "author": "hcp", "status": "open", "type": "patient_input", "audience": "everyone",
+                "title": "Patients to review a TB treatment leaflet",
+                "description": "We are rewriting our TB treatment leaflet and need 2 people who have been treated for TB "
+                               "to read it and tell us what is unclear. It takes about 30 minutes, online or on paper.",
+                "offer": "A thank-you certificate and a summary of the changes we make.",
+                "places": ["KE", "UG"], "needed": 2, "label": "verified_health_worker", "days_left": 21,
+            },
+            {
+                "author": "hcp", "status": "open", "type": "mentoring", "audience": "everyone",
+                "title": "Mentoring for young HIV advocates",
+                "description": "Monthly one-hour mentoring calls for young people starting out in HIV advocacy, "
+                               "for six months: planning a campaign, speaking to the media, working with clinics.",
+                "offer": "Six one-hour calls and introductions to advocacy networks.",
+                "places": ["EAST_AFRICA"], "needed": 3, "label": "verified_health_worker", "days_left": None,
+            },
+            {
+                "author": "org_member", "status": "pending_security_check", "type": "participants", "audience": "patient",
+                "title": "Caregivers for a 20-minute interview on vaccine reminders",
+                "description": "We are testing text-message reminders for childhood vaccines and would like to interview "
+                               "10 caregivers about what helps them keep appointments.",
+                "offer": None, "amount": 20, "currency": "USD", "pay": "Paid by mobile money after the interview.",
+                "places": ["NG", "GH"], "needed": 10, "label": "sponsored", "days_left": 30,
+                "organisation": org_ids[1] if len(org_ids) > 1 else None, "sponsored": True,
+            },
+        ]
+        request_ids = []
+        for s in samples:
+            if not user_ids.get(s["author"]):
+                continue
+            opened = s["status"] == "open"
+            request_id = await conn.fetchval("""
+                INSERT INTO requests (
+                    request_type, title, description, target_audience, offer_summary, compensation_amount,
+                    compensation_currency, compensation_details, participants_needed, is_sponsored, trust_label,
+                    status, posted_by_user_id, organisation_id, security_reviewed_by, security_reviewed_at,
+                    security_note, deadline_at, language, place_codes, submitted_at, opened_at, created_at
+                ) VALUES (
+                    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                    CASE WHEN $15::uuid IS NULL THEN NULL ELSE NOW() - INTERVAL '2 days' END, $16,
+                    CASE WHEN $17::int IS NULL THEN NULL ELSE NOW() + make_interval(days => $17::int) END,
+                    'en', $18, NOW() - INTERVAL '3 days',
+                    CASE WHEN $19 THEN NOW() - INTERVAL '2 days' END, NOW() - INTERVAL '3 days'
+                ) RETURNING id
+            """, s["type"], s["title"], s["description"], s["audience"], s.get("offer"), s.get("amount"),
+                s.get("currency"), s.get("pay"), s["needed"], s.get("sponsored", False), s["label"], s["status"],
+                user_ids[s["author"]], s.get("organisation"), user_ids["admin"] if opened else None,
+                "Clear purpose and safe for patients." if opened else None, s["days_left"], s["places"], opened)
+            request_ids.append(request_id)
+
+            row = await requests_model.get(str(request_id))
+            await requests_model.log_demand(row, "created", None, "draft")
+            await requests_model.log_demand(row, "submitted", "draft", "pending_security_check")
+            if opened:
+                await requests_model.log_demand(row, "security_approved", "pending_security_check", "open")
+
+        # The patient answers the TB leaflet Request
+        if request_ids and user_ids.get("patient"):
+            await conn.execute("""
+                INSERT INTO request_responses (request_id, responder_user_id, pitch_text, availability)
+                VALUES ($1, $2, $3, 'Weekday evenings')
+            """, request_ids[0], user_ids["patient"],
+                "I was treated for TB two years ago and found the old leaflet hard to follow. Happy to read the new one.")
+            await conn.execute("UPDATE requests SET status = 'responses_received' WHERE id = $1", request_ids[0])
+            row = await requests_model.get(str(request_ids[0]))
+            await requests_model.log_demand(row, "response_submitted", "open", "open")
+            await requests_model.log_demand(row, "first_response", "open", "responses_received")
+        logger.info("✅ Requests seeded.")
 
     logger.info("🌱 Database seeding complete.")
