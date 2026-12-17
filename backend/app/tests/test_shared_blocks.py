@@ -171,7 +171,9 @@ async def test_side_effects_and_self_harm_go_ahead_of_other_reports(client, setu
     await send(client, setup["other"], "event", event_id, reason="self_harm")
     priorities = [(i["reason"], i["priority"]) for i in await queue(client, setup["admin"])]
     assert priorities == [("self_harm", "critical"), ("side_effect", "high"), ("spam", "normal")]
-    assert [n["title"] for n in await notifications_for(setup["admin"])] == ["Urgent report: possible self-harm"]
+    assert [n["title"] for n in await notifications_for(setup["admin"])] == [
+        "Possible side effect to pass on", "Urgent report: possible self-harm",
+    ]
 
 
 async def test_a_resolved_report_closes_every_report_on_that_content(client, setup):  # noqa: F811

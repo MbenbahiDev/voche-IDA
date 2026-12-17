@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 from app.core.roles import HEALTH_WORKER, is_admin
 from app.models.base_model import DBModel
 from app.models.moderation_model import ModerationModel, VISIBLE_STATUSES_FOR_AUTHOR
-from app.services.moderation_service import FilterResult, alert_admins_if_urgent, score_content
+from app.services.moderation_service import FilterResult, flag_for_review, score_content
 
 # Shown next to a verified doctor's name
 VERIFIED_HCP_SQL = "(u.user_type = 'healthcare_professional' AND u.is_verified = TRUE) AS author_is_verified_hcp"
@@ -656,18 +656,7 @@ class CommunityModel(DBModel):
         self, target_type: str, target_id: str, content: str, check: FilterResult
     ) -> None:
         """Send content the automatic filter flagged to the moderation queue."""
-        if not check.needs_review:
-            return
-        report = await ModerationModel(self.conn).save_auto_report(
-            target_type=target_type,
-            target_id=target_id,
-            content=content,
-            reason=check.category or "other",
-            description=check.reason,
-            priority=check.priority,
-        )
-        if not report["was_critical"]:
-            await alert_admins_if_urgent(self.conn, report)
+        await flag_for_review(self.conn, target_type, target_id, content, check)
 
     # ------------------------------------------------------------------
     # 7c. DELETE COMMENT (soft delete)

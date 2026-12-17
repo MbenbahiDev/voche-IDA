@@ -25,6 +25,7 @@ from app.schemas.request import (
 from app.services.approval_service import tell_admins, tell_user
 from app.services.audit_service import AuditService
 from app.services.company_gate import company_status, require_company_verified
+from app.services.moderation_service import flag_text
 
 logger = logging.getLogger(__name__)
 
@@ -323,6 +324,11 @@ async def submit_request(conn, user: Dict[str, Any], request_id: str) -> Dict[st
         )
         updated = await model.get(request_id)
         await model.log_demand(updated, "submitted", request["status"], status)
+        # Possible medical advice or side effects go to the VOCHE Team's queue; the Request isn't held
+        await flag_text(
+            conn, "request", request_id,
+            updated["title"], updated["description"], updated.get("offer_summary"), updated.get("compensation_details"),
+        )
 
     if check:
         await tell_admins(conn, NotificationType.REQUEST_UPDATE, {

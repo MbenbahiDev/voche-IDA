@@ -107,12 +107,13 @@ class ModerationModel(DBModel):
         reason: str,
         description: str,
         priority: str,
+        escalation: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """One open automatic report per post or comment: a later edit refreshes it.
-        The result's "was_critical" says whether the report was already critical before."""
+        """One open automatic report per item: a later edit refreshes it. An edit never removes an
+        escalation tag. "was_critical" and "was_escalated" say what the report already was before."""
         existing = await self.conn.fetchrow(
             """
-            SELECT report_id, priority FROM content_reports
+            SELECT report_id, priority, escalation FROM content_reports
             WHERE target_type = $1 AND target_id = $2
               AND source = 'auto_filter' AND status = ANY($3::text[])
             """,
@@ -122,27 +123,30 @@ class ModerationModel(DBModel):
             row = await self.conn.fetchrow(
                 """
                 UPDATE content_reports
-                SET reason = $2, description = $3, priority = $4, target_content = $5
+                SET reason = $2, description = $3, priority = $4, target_content = $5,
+                    escalation = CASE WHEN escalation_sent_at IS NOT NULL THEN escalation
+                                      ELSE COALESCE($6, escalation) END
                 WHERE report_id = $1
                 RETURNING *
                 """,
-                existing["report_id"], reason, description, priority, content,
+                existing["report_id"], reason, description, priority, content, escalation,
             )
         else:
             row = await self.conn.fetchrow(
                 """
                 INSERT INTO content_reports (
                     reporter_id, target_type, target_id, target_content,
-                    reason, description, status, source, priority, created_at
+                    reason, description, status, source, priority, escalation, created_at
                 )
-                VALUES (NULL, $1, $2, $3, $4, $5, 'pending', 'auto_filter', $6, NOW())
+                VALUES (NULL, $1, $2, $3, $4, $5, 'pending', 'auto_filter', $6, $7, NOW())
                 RETURNING *
                 """,
-                target_type, target_id, content, reason, description, priority,
+                target_type, target_id, content, reason, description, priority, escalation,
             )
         return {
             **self._record_to_dict(row),
             "was_critical": bool(existing and existing["priority"] == "critical"),
+            "was_escalated": bool(existing and existing["escalation"] == "pharmacovigilance"),
         }
 
     # ------------------------------------------------------------------
@@ -168,18 +172,50 @@ class ModerationModel(DBModel):
         reason: str,
         description: Optional[str],
         priority: str,
+        escalation: Optional[str] = None,
     ) -> Dict[str, Any]:
         row = await self.conn.fetchrow(
             """
             INSERT INTO content_reports (
                 reporter_id, target_type, target_id, target_content,
-                reason, description, status, source, priority, created_at
+                reason, description, status, source, priority, escalation, created_at
             )
-            VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'user', $7, NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'user', $7, $8, NOW())
             RETURNING report_id, reporter_id, target_type, target_id,
-                      reason, status, priority, created_at
+                      reason, status, priority, escalation, created_at
             """,
-            reporter_id, target_type, target_id, content, reason, description, priority,
+            reporter_id, target_type, target_id, content, reason, description, priority, escalation,
+        )
+        return self._record_to_dict(row)
+
+    # ------------------------------------------------------------------
+    # Escalation tags (pharmacovigilance, legal)
+    # ------------------------------------------------------------------
+    async def set_escalation(self, report_id: str, escalation: Optional[str]) -> None:
+        await self.conn.execute(
+            "UPDATE content_reports SET escalation = $2 WHERE report_id = $1", report_id, escalation,
+        )
+
+    async def mark_escalation_sent(self, report_id: str, staff_id: str, note: str) -> None:
+        await self.conn.execute(
+            """
+            UPDATE content_reports
+            SET escalation_sent_at = NOW(), escalation_sent_by = $2, escalation_note = $3
+            WHERE report_id = $1
+            """,
+            report_id, staff_id, note,
+        )
+
+    async def get_escalation(self, report_id: str) -> Dict[str, Any]:
+        row = await self.conn.fetchrow(
+            """
+            SELECT cr.report_id, cr.escalation, cr.escalation_sent_at, cr.escalation_sent_by,
+                   su.display_name AS escalation_sent_by_name, cr.escalation_note
+            FROM content_reports cr
+            LEFT JOIN users su ON su.id = cr.escalation_sent_by
+            WHERE cr.report_id = $1
+            """,
+            report_id,
         )
         return self._record_to_dict(row)
 
@@ -380,7 +416,9 @@ class ModerationModel(DBModel):
         priority: Optional[str] = None,
         page: int = 1,
         limit: int = 20,
+        escalation: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """escalation: pharmacovigilance or legal; any (either tag); waiting (tagged, not passed on yet)."""
         if status == "open":
             statuses = list(OPEN_REPORT_STATUSES)
         elif status == "closed":
@@ -396,6 +434,13 @@ class ModerationModel(DBModel):
         if priority:
             params.append(priority)
             conditions.append(f"cr.priority = ${len(params)}")
+        if escalation == "any":
+            conditions.append("cr.escalation IS NOT NULL")
+        elif escalation == "waiting":
+            conditions.append("cr.escalation IS NOT NULL AND cr.escalation_sent_at IS NULL")
+        elif escalation:
+            params.append(escalation)
+            conditions.append(f"cr.escalation = ${len(params)}")
         where = " AND ".join(conditions)
 
         total = await self.conn.fetchval(f"SELECT COUNT(*) FROM content_reports cr WHERE {where}", *params)
@@ -413,6 +458,8 @@ class ModerationModel(DBModel):
                 cr.report_id, cr.target_type, cr.target_id, cr.reason, cr.description,
                 cr.source, cr.priority, cr.status, cr.created_at, cr.resolved_at,
                 cr.action_taken, cr.resolution_notes, cr.target_content AS reported_content,
+                cr.escalation, cr.escalation_sent_at, cr.escalation_note,
+                cr.escalation_sent_by, su.display_name AS escalation_sent_by_name,
                 cr.reporter_id, ru.display_name AS reporter_name,
                 cr.moderator_id, mu.display_name AS moderator_name,
                 COALESCE(p.post_id, c.post_id) AS post_id,
@@ -434,6 +481,7 @@ class ModerationModel(DBModel):
             FROM content_reports cr
             LEFT JOIN users ru ON ru.id = cr.reporter_id
             LEFT JOIN users mu ON mu.id = cr.moderator_id
+            LEFT JOIN users su ON su.id = cr.escalation_sent_by
             LEFT JOIN forum_posts p ON cr.target_type = 'post' AND p.post_id = cr.target_id
             LEFT JOIN comments c ON cr.target_type = 'comment' AND c.comment_id = cr.target_id
             LEFT JOIN forum_posts cp ON cp.post_id = c.post_id
