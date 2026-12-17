@@ -249,7 +249,7 @@ class ModerationModel(DBModel):
 
     async def get_user(self, user_id: str) -> Optional[Dict[str, Any]]:
         row = await self.conn.fetchrow(
-            "SELECT id, user_type, status, display_name, suspended_until FROM users WHERE id = $1",
+            "SELECT id, user_type, platform_role, status, display_name, suspended_until FROM users WHERE id = $1",
             user_id,
         )
         return self._record_to_dict(row) if row else None
@@ -405,6 +405,7 @@ class ModerationModel(DBModel):
                 COALESCE(p.flagged_reason, c.flagged_reason) AS flagged_reason,
                 COALESCE(p.is_deleted, c.is_deleted) AS content_deleted,
                 au.id AS author_id, au.display_name AS author_name, au.user_type AS author_type,
+                au.platform_role AS author_role,
                 au.status AS author_status, au.suspended_until AS author_suspended_until,
                 (
                     SELECT COUNT(*) FROM content_reports o
@@ -467,7 +468,7 @@ class ModerationModel(DBModel):
         if not unknown:
             return
         users = await self.conn.fetch(
-            "SELECT id, display_name, user_type, status, suspended_until FROM users WHERE id = ANY($1::uuid[])",
+            "SELECT id, display_name, user_type, platform_role, status, suspended_until FROM users WHERE id = ANY($1::uuid[])",
             list(unknown),
         )
         authors = {u["id"]: u for u in users}
@@ -476,6 +477,7 @@ class ModerationModel(DBModel):
             if author:
                 item["author_name"] = author["display_name"]
                 item["author_type"] = author["user_type"]
+                item["author_role"] = author["platform_role"]
                 item["author_status"] = author["status"]
                 item["author_suspended_until"] = author["suspended_until"]
 

@@ -36,6 +36,8 @@ import {
 } from "../components/ui/dropdownmenu";
 
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
+import { accountLabel, isSecurity } from '../utils/userTypes';
+import { dashboardPathFor } from '../utils/dashboard';
 
 const navItems = [
   { path: "/", label: "Home", icon: Home },
@@ -199,7 +201,7 @@ export default function Navigation() {
                   <div className="flex flex-col space-y-0.5">
                     <p className="font-bold text-sm tracking-tight">{user.display_name}</p>
                     <Badge variant="secondary" className="w-fit px-2 py-0 h-4 text-[8px] font-black uppercase tracking-wider bg-secondary-color/10 text-secondary-color border-0">
-                       {user.user_type}
+                       {accountLabel(user)}
                     </Badge>
                   </div>
                 </div>
@@ -209,14 +211,14 @@ export default function Navigation() {
 
               <div className="space-y-0.5">
                 <DropdownMenuItem
-                  onClick={() => navigate(user.user_type === 'hcp' ? "/hcpdashboard" : "/patientdashboard")}
+                  onClick={() => navigate(dashboardPathFor(user.user_type))}
                   className="px-4 py-2.5 rounded-xl focus:bg-primary-color/10 focus:text-primary-color cursor-pointer transition-colors gap-3"
                 >
                   <UserIcon className="h-4 w-4 opacity-70" />
                   <span className="font-bold text-xs">Profile</span>
                 </DropdownMenuItem>
 
-                {user.user_type === 'admin' && (
+                {isSecurity(user) && (
                   <DropdownMenuItem
                     onClick={() => navigate("/admin")}
                     className="px-4 py-2.5 rounded-xl focus:bg-primary-color/10 focus:text-primary-color cursor-pointer transition-colors gap-3"

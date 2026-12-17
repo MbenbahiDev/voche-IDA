@@ -10,6 +10,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status as http_status
+from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.admin_middleware import admin_required
@@ -75,11 +76,11 @@ async def suggest_event(
     current_user: dict = Depends(auth_middleware),
 ):
     """Suggest an event. Members' suggestions wait for an admin's approval; admins' events go live directly."""
-    is_admin = current_user.get("user_type") == "admin"
+    admin = is_admin(current_user)
     event = await EventModel(conn).create_event(
         created_by=current_user["id"],
         payload=request.model_dump(),
-        approval_status="approved" if is_admin else "pending",
+        approval_status="approved" if admin else "pending",
     )
     if event["approval_status"] == "pending":
         await tell_admins_event_suggested(conn, event)

@@ -27,7 +27,10 @@ class UserProfileUpdate(BaseModel):
 
 class OnboardingComplete(BaseModel):
     """Only the role is required, and only when the account has none yet. The rest can be skipped."""
-    user_type: Optional[Literal["patient", "caregiver", "hcp", "org_member"]] = None
+    user_type: Optional[Literal[
+        "patient", "caregiver", "healthcare_professional", "researcher", "student",
+        "civil_society", "policymaker", "industry", "other",
+    ]] = None
     interests: Optional[List[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]]] = Field(None, max_length=50)
     location: Optional[str] = Field(None, max_length=255)
 
@@ -39,6 +42,11 @@ class UserDetailsResponse(BaseModel):
     id: str
     email: EmailStr
     user_type: Optional[str] = None  # None until chosen during onboarding
+    user_type_needs_review: bool = False  # asked to choose their type again
+    audience: Optional[str] = None  # worked out from user_type
+    platform_role: str = "user"  # user, security or admin
+    is_org_member: bool = False  # an approved member of an organisation
+    trust_label: Optional[str] = None  # verified_health_worker, or none
     status: str = "active"
     first_name: Optional[str] = None
     last_name: Optional[str] = None

@@ -173,13 +173,13 @@ async def test_google_profile_without_given_name_uses_full_name(client: AsyncCli
 
 async def test_verified_google_email_links_to_existing_account(client: AsyncClient):
     email = f"{unique('linked')}@example.com"
-    await register(client, email, user_type="hcp")
+    await register(client, email, user_type="healthcare_professional")
 
     # Google sends the email in its own case: the accounts still match
     res = await google_sign_in(client, sub=unique("g"), email=email.upper())
     assert res.status_code == 200, res.text
     assert res.json()["is_new_user"] is False
-    assert res.json()["user_type"] == "hcp"
+    assert res.json()["user_type"] == "healthcare_professional"
 
     user_id = await db_value("SELECT id FROM users WHERE email = $1", email)
     assert await db_value("SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER($1)", email) == 1

@@ -69,38 +69,15 @@ export function formatDuration(seconds: number): string {
   return `${minutes} min`;
 }
 
-/**
- * Open a file that needs the login token (licences, uploaded resources) in a new tab.
- * The tab is opened before the download so the browser doesn't block it as a pop-up;
- * if pop-ups are blocked anyway, the file is downloaded instead.
- */
-export async function openProtectedFile(load: () => Promise<Blob>, fileName = 'document'): Promise<void> {
-  const tab = window.open('', '_blank');
-  try {
-    const blob = await load();
-    const url = URL.createObjectURL(blob);
-    if (tab) {
-      tab.location.href = url;
-    } else {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    }
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  } catch (error) {
-    tab?.close();
-    throw error;
-  }
-}
-
 export const USER_TYPE_LABELS: Record<string, string> = {
   patient: 'Patient',
   caregiver: 'Caregiver',
-  hcp: 'Doctor',
-  org_member: 'Organization member',
-  admin: 'Admin',
-  no_role: 'No role yet',
+  healthcare_professional: 'Health worker',
+  researcher: 'Researcher',
+  student: 'Student',
+  civil_society: 'Civil society',
+  policymaker: 'Policymaker',
+  industry: 'Industry',
+  other: 'Other',
+  no_role: 'No type yet',
 };

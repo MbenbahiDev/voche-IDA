@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { SyntheticEvent } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Skeleton } from "../../components/ui/skeleton";
@@ -23,6 +24,7 @@ import {
   Star,
 } from "lucide-react";
 import { resourceService } from "../../services/resourceService";
+import { downloadPrivateFile, openPrivateFile, privateLinkUrl } from "../../lib/privateLinks";
 import type { Resource } from "../../types/db";
 import { useAuthContext } from "../../contexts/AuthContext";
 import { toast } from "sonner";
@@ -117,27 +119,15 @@ export default function ResourceDetail() {
     }
   };
 
-  const saveBlob = (blob: Blob, fileName: string) => {
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
-  };
-
   // A real file is downloaded, a link is opened
   const handleDownload = async () => {
     if (!resource || isDownloading || (!resource.has_file && !resource.url)) return;
     setIsDownloading(true);
     try {
       const info = await resourceService.getDownload(resource.resource_id);
-      if (info.has_file) {
-        const blob = await resourceService.getFile(resource.resource_id);
-        saveBlob(blob, info.file_name || resource.file_name || resource.title);
-        toast.success("Download complete");
+      if (info.has_file && info.download_url) {
+        downloadPrivateFile(info.download_url);
+        toast.success("Download started");
       } else if (info.download_url) {
         window.open(info.download_url, "_blank", "noopener,noreferrer");
       }
@@ -155,28 +145,43 @@ export default function ResourceDetail() {
       if (resource.url) window.open(resource.url, "_blank", "noopener,noreferrer");
       return;
     }
-    const tab = window.open("", "_blank");
     try {
-      const blob = await resourceService.getFile(resource.resource_id);
-      if (tab) {
-        const url = window.URL.createObjectURL(blob);
-        tab.location.href = url;
-        window.setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
-      } else {
-        saveBlob(blob, resource.file_name || resource.title);
-      }
+      await openPrivateFile(() => resourceService.getFileLink(resource.resource_id));
     } catch (err) {
-      tab?.close();
       handleError(err, "Could not open a preview. Please try again.");
     }
   };
 
   const [videoSrc, setVideoSrc] = useState<string | null>(null);
+  const videoLinkAt = useRef(0);
+  const resumeVideoAt = useRef(0);
   const closeVideo = (open: boolean) => {
     setIsVideoOpen(open);
-    if (!open && videoSrc) {
-      window.URL.revokeObjectURL(videoSrc);
-      setVideoSrc(null);
+    if (!open) setVideoSrc(null);
+  };
+
+  const loadVideoLink = async () => {
+    if (!resource) return;
+    const link = await resourceService.getFileLink(resource.resource_id);
+    videoLinkAt.current = Date.now();
+    setVideoSrc(privateLinkUrl(link.url));
+  };
+
+  // The link works for a few minutes. If skipping ahead fails after that, get a new one and carry on.
+  const handleVideoError = async (event: SyntheticEvent<HTMLVideoElement>) => {
+    if (Date.now() - videoLinkAt.current < 60_000) return;
+    resumeVideoAt.current = event.currentTarget.currentTime;
+    try {
+      await loadVideoLink();
+    } catch (err) {
+      handleError(err, "Could not load this video. Please try again.");
+    }
+  };
+
+  const handleVideoReady = (event: SyntheticEvent<HTMLVideoElement>) => {
+    if (resumeVideoAt.current > 0) {
+      event.currentTarget.currentTime = resumeVideoAt.current;
+      resumeVideoAt.current = 0;
     }
   };
 
@@ -189,8 +194,7 @@ export default function ResourceDetail() {
     setIsVideoOpen(true);
     if (resource?.has_file && resource.file_type?.startsWith("video/")) {
       try {
-        const blob = await resourceService.getFile(resource.resource_id);
-        setVideoSrc(window.URL.createObjectURL(blob));
+        await loadVideoLink();
       } catch (err) {
         handleError(err, "Could not load this video. Please try again.");
         setIsVideoOpen(false);
@@ -655,7 +659,15 @@ export default function ResourceDetail() {
                 <p className="text-sm font-medium">Loading Media...</p>
               </div>
             ) : videoSrc ? (
-              <video src={videoSrc} controls autoPlay className="h-full w-full" aria-label={resource.title} />
+              <video
+                src={videoSrc}
+                controls
+                autoPlay
+                className="h-full w-full"
+                aria-label={resource.title}
+                onError={handleVideoError}
+                onLoadedMetadata={handleVideoReady}
+              />
             ) : (
               <p className="text-sm text-white/80">This video could not be loaded.</p>
             )}

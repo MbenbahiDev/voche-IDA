@@ -45,7 +45,7 @@ async def create_admin_user(client: AsyncClient, email: str = "sysadmin@example.
     pool = PostgresDB.get_pool()
     async with pool.acquire() as conn:
         user_id = await conn.fetchval("SELECT id FROM users WHERE email = $1", email)
-        await conn.execute("UPDATE users SET is_verified = TRUE, user_type = 'admin' WHERE id = $1", user_id)
+        await conn.execute("UPDATE users SET is_verified = TRUE, platform_role = 'admin' WHERE id = $1", user_id)
             
     login_res = await client.post("/api/v1/auth/login", json={"email": email, "password": pwd})
     return {"token": login_res.json()["access_token"], "id": str(user_id)}
@@ -57,7 +57,7 @@ async def create_org_admin(client: AsyncClient, org_id: str, email: str = "orgad
         "password": pwd,
         "first_name": "Org",
         "last_name": "Admin",
-        "user_type": "org_member",
+        "user_type": "industry",
     })
     pool = PostgresDB.get_pool()
     async with pool.acquire() as conn:

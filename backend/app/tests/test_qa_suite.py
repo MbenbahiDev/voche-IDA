@@ -101,7 +101,7 @@ async def test_profile_management(client: AsyncClient):
     
     # Register & Login
     reg_res = await client.post("/api/v1/auth/register", json={
-        "email": email, "password": pwd, "first_name": "P", "last_name": "User", "user_type": "hcp"
+        "email": email, "password": pwd, "first_name": "P", "last_name": "User", "user_type": "healthcare_professional"
     })
     token = reg_res.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}

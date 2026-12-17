@@ -34,7 +34,7 @@ async def test_login_success(client: AsyncClient):
         "password": pwd,
         "first_name": "Login",
         "last_name": "Test",
-        "user_type": "hcp"
+        "user_type": "healthcare_professional"
     }
     await client.post("/api/v1/auth/register", json=reg_payload)
 
@@ -47,7 +47,7 @@ async def test_login_success(client: AsyncClient):
     assert response.status_code == 200
     data = response.json()
     assert "access_token" in data
-    assert data["user_type"] == "hcp"
+    assert data["user_type"] == "healthcare_professional"
 
 @pytest.mark.asyncio
 async def test_me_endpoint(client: AsyncClient, auth_headers):
@@ -60,7 +60,7 @@ async def test_me_endpoint(client: AsyncClient, auth_headers):
         "password": pwd,
         "first_name": "Me",
         "last_name": "Test",
-        "user_type": "org_member"
+        "user_type": "industry"
     })
     
     login_res = await client.post("/api/v1/auth/login", json={"email": random_email, "password": pwd})
@@ -73,7 +73,7 @@ async def test_me_endpoint(client: AsyncClient, auth_headers):
     assert response.status_code == 200
     data = response.json()
     assert data["email"] == random_email
-    assert data["user_type"] == "org_member"
+    assert data["user_type"] == "industry"
     # Note: verify if your API returns 'display_name'. 
     # If not, remove this assertion or fix the API model.
     # assert data["display_name"] == "Me Test" 

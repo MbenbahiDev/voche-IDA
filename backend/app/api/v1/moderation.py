@@ -8,6 +8,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status as http_status
+from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.auth_middleware import auth_middleware
@@ -27,7 +28,7 @@ router = APIRouter(prefix="/moderation", tags=["Moderation"])
 
 
 def _require_admin(current_user: dict = Depends(auth_middleware)) -> dict:
-    if current_user.get("user_type") != "admin":
+    if not is_admin(current_user):
         raise HTTPException(
             status_code=403,
             detail={

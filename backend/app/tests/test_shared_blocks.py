@@ -95,7 +95,7 @@ async def make_organisation():
     return (await fetchrow(
         """
         INSERT INTO organizations (org_name, org_type, country, contact_email, description)
-        VALUES ('Health Org', 'pharma', 'Kenya', 'hello@example.com', 'We make medicines') RETURNING org_id
+        VALUES ('Health Org', 'corporate', 'Kenya', 'hello@example.com', 'We make medicines') RETURNING org_id
         """
     ))["org_id"]
 

@@ -1,7 +1,9 @@
 from typing import List, Optional, Literal
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, HttpUrl, model_validator
+
+from app.core.trust import organisation_trust_label
 
 # --- Organizations ---
 
@@ -17,6 +19,15 @@ class OrganizationBase(BaseModel):
 class OrganizationResponse(OrganizationBase):
     org_id: UUID
     membership_status: str
+    verification_status: str = "unverified"  # by Security: unverified, pending, verified, rejected
+    conflicts_of_interest: Optional[str] = None  # shown on the organisation's sponsored content
+    is_ida_member: bool = False
+    trust_label: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _set_trust_label(self):
+        self.trust_label = organisation_trust_label(self.verification_status)
+        return self
     member_count: int
     joined_date: Optional[datetime] = None
 

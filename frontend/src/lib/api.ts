@@ -36,6 +36,16 @@ export const DOCTORS = {
   REVIEW: (id: string) => `${API_BASE}/doctors/verifications/${id}`,
 };
 
+// Licences, organisations and company accounts reviewed by Security
+export const VERIFICATIONS = {
+  LIST: `${API_BASE}/verifications`,
+  MINE: `${API_BASE}/verifications/mine`,
+  ORGANISATION: (orgId: string) => `${API_BASE}/verifications/organisations/${orgId}`,
+  COMPANY: `${API_BASE}/verifications/company`,
+  DECIDE: (id: string) => `${API_BASE}/verifications/${id}`,
+  DOCUMENT: (id: string) => `${API_BASE}/verifications/${id}/document`,
+};
+
 export const MODERATION = {
   REPORT: `${API_BASE}/moderation/reports`,
   QUEUE: `${API_BASE}/moderation/queue`,

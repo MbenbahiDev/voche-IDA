@@ -49,6 +49,7 @@ import { PrivacySettings } from '../../components/profile/PrivacySettings';
 import { DangerZone } from '../../components/profile/DangerZone';
 import { NotificationSettings } from '../../components/profile/NotificationSettings';
 import { LicenceVerification } from '../../components/profile/LicenceVerification';
+import { OrganisationVerification } from '../../components/profile/OrganisationVerification';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useAvatarUpload } from '../../hooks/useAvatarUpload';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
@@ -161,7 +162,7 @@ export default function HCPDashboard() {
     }
   };
 
-  const isDoctor = user?.user_type === 'hcp';
+  const isDoctor = user?.user_type === 'healthcare_professional';
   const isVerifiedDoctor = isDoctor && !!user?.is_verified;
 
   const { data: referrals = [], isLoading: referralsLoading } = useQuery({
@@ -216,7 +217,7 @@ export default function HCPDashboard() {
       <PageHeader
         title={formData.name}
         description={formData.bio}
-        badgeText={roleLabelFor(user?.user_type)}
+        badgeText={roleLabelFor(user?.user_type, user?.platform_role)}
         variant="green"
         className="mb-0"
         action={
@@ -404,6 +405,8 @@ export default function HCPDashboard() {
                 </p>
                 <LicenceVerification />
               </Card>
+
+              <OrganisationVerification />
 
               <Card className="p-6 border-border/60 shadow-sm">
                 <h3 className="text-lg font-bold mb-4">Submit Clinical Feedback</h3>

@@ -1,13 +1,15 @@
-from typing import List, Optional
-from urllib.parse import quote
+from dataclasses import asdict
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.admin_middleware import admin_required
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
 from app.models.resource_model import ResourceModel, can_view_resource
+from app.schemas.files import PrivateFileLink
 from app.schemas.resources import (
     ApprovalDecisionRequest,
     ApprovalDecisionResponse,
@@ -24,11 +26,11 @@ from app.schemas.resources import (
     ResourceType,
     ResourceRatingResponse
 )
+from app.services.storage_service import private_link
 from app.services.approval_service import (
     ApprovalError,
     decide_resource,
     delete_resource_file,
-    read_resource_file,
     resource_submission_access,
     store_resource_file,
     submitter_organization,
@@ -41,6 +43,19 @@ _NOT_FOUND = {
     "success": False,
     "error": {"code": "NOT_FOUND", "message": "Resource not found"},
 }
+
+
+async def _file_link(info: Dict[str, Any], resource_id: UUID, download: bool) -> Dict[str, Any]:
+    """An expiring link to the uploaded file. Check who is asking before calling this."""
+    link = await private_link(
+        info["file_key"],
+        file_name=info["file_name"] or f"resource-{resource_id}",
+        content_type=info["file_type"] or "application/octet-stream",
+        download=download,
+    )
+    if link is None:
+        raise HTTPException(status_code=404, detail=_NOT_FOUND)
+    return asdict(link)
 
 
 @router.get("/", response_model=ResourceListResponse)
@@ -136,12 +151,12 @@ async def submit_resource(
         raise HTTPException(status_code=422, detail="Add a title (5+ characters) and a description (20+ characters).")
 
     file_info = await store_resource_file(file, type.value) if has_file else None
-    is_admin = current_user.get("user_type") == "admin"
+    admin = is_admin(current_user)
     try:
         resource = await ResourceModel(conn).create_submission(
             submitted_by=current_user["id"],
             payload=payload,
-            approval_status="approved" if is_admin else "pending",
+            approval_status="approved" if admin else "pending",
             organization_id=await submitter_organization(conn, current_user["id"]),
             file_info=file_info,
         )
@@ -200,7 +215,7 @@ async def download_resource(
     conn=Depends(get_connection),
     current_user: Optional[dict] = Depends(auth_middleware_optional),
 ):
-    """Where to get the resource: its uploaded file, or its link. Counts the download."""
+    """Where to get the resource: a short-lived link to its uploaded file, or its web link. Counts the download."""
     model = ResourceModel(conn)
     info = await model.get_file_info(str(resource_id))
     if not info or not can_view_resource(info, current_user):
@@ -208,47 +223,37 @@ async def download_resource(
     if info["requires_auth"] and not current_user:
         raise HTTPException(status_code=401, detail="Authentication required to download this resource")
 
+    link = await _file_link(info, resource_id, download=True) if info["file_key"] else None
     if info["approval_status"] == "approved":
         await model.count_download(str(resource_id))
 
-    if info["file_key"]:
+    if link:
         return {
             "success": True,
             "has_file": True,
-            "download_url": f"/api/v1/resources/{resource_id}/file",
+            "download_url": link["url"],
+            "expires_at": link["expires_at"],
             "file_name": info["file_name"],
             "file_type": info["file_type"],
         }
     return {"success": True, "has_file": False, "download_url": info["url"]}
 
 
-@router.get("/{resource_id}/file")
+@router.get("/{resource_id}/file", response_model=PrivateFileLink)
 async def get_resource_file(
     resource_id: UUID,
     conn=Depends(get_connection),
     current_user: Optional[dict] = Depends(auth_middleware_optional),
 ):
-    """The uploaded file itself. Same rules as the resource: public once approved."""
+    """A link to the uploaded file, to view or play it, that works for a few minutes.
+    Same rules as the resource: public once approved."""
     info = await ResourceModel(conn).get_file_info(str(resource_id))
     if not info or not info["file_key"] or not can_view_resource(info, current_user):
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
     if info["requires_auth"] and not current_user:
         raise HTTPException(status_code=401, detail="Authentication required to download this resource")
 
-    data = await read_resource_file(info["file_key"])
-    if data is None:
-        raise HTTPException(status_code=404, detail=_NOT_FOUND)
-    name = info["file_name"] or f"resource-{resource_id}"
-    ascii_name = name.encode("ascii", "ignore").decode().replace('"', "") or "resource"
-    return Response(
-        content=data,
-        media_type=info["file_type"] or "application/octet-stream",
-        headers={
-            "Content-Disposition": f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, max-age=300",
-        },
-    )
+    return await _file_link(info, resource_id, download=False)
 
 
 @router.patch("/{resource_id}/approval", response_model=ApprovalDecisionResponse)

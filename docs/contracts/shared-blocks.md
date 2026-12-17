@@ -1,4 +1,4 @@
-# Shared contract: trust labels, 4 tags and reports
+# Shared contract: trust labels, 4 tags, reports and private files
 
 What every public block has in common. Developer 2 (Philip) provides it, Developer 1 (Gideon) uses it on cards, topic pages, search, guides, reviews and trials.
 
@@ -9,6 +9,7 @@ Changes go through a pull request reviewed by both of us, and update these toget
 | Labels and tags | `backend/app/schemas/blocks.py` | `frontend/src/types/blocks.ts` |
 | Reports | `backend/app/schemas/moderation.py` | `frontend/src/types/blocks.ts` |
 | Report values in the database | `007_content_moderation.sql` and `schema.sql` | |
+| Private file links | `backend/app/services/storage_service.py`, `backend/app/schemas/files.py` | `frontend/src/lib/privateLinks.ts` |
 
 ## 1. Trust label
 
@@ -128,6 +129,56 @@ import { ReportButton } from '../components/blocks/ReportButton';
 It opens the report dialog and asks visitors to sign in first. Don't show it on the user's own content.
 
 The old `POST /api/v1/community/{community_id}/report` still works and follows the same rules. It will be removed once nothing uses it.
+
+## 4. Private files
+
+Licences, verification documents and uploaded resources are kept in private storage: the local
+`private_uploads` folder in development, an S3-compatible bucket in production (`STORAGE_BACKEND=s3`).
+They are never sent straight from an endpoint. An endpoint checks who is asking, then returns a link
+that stops working after `PRIVATE_LINK_MINUTES` (10 by default, always between 5 and 15):
+
+```json
+{
+  "url": "/api/v1/files/eyJhbGciOi.../licence.pdf",
+  "expires_at": "2026-12-16T10:25:00Z",
+  "file_name": "licence.pdf",
+  "content_type": "application/pdf"
+}
+```
+
+`url` is a path on the backend with local storage, and a full address straight to the bucket with S3.
+Anyone holding the link can open it until it expires, so only hand one out after the access check.
+
+In an endpoint:
+
+```python
+from dataclasses import asdict
+from app.schemas.files import PrivateFileLink
+from app.services.storage_service import get_private_storage, private_link
+
+await get_private_storage().save("trial-documents/abc.pdf", data, "application/pdf")
+
+@router.get("/{trial_id}/document", response_model=PrivateFileLink)
+async def trial_document(...):
+    # 1. check the person may see it, 2. then:
+    link = await private_link("trial-documents/abc.pdf", file_name="protocol.pdf",
+                              content_type="application/pdf")   # download=True to download it instead
+    if link is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return asdict(link)
+```
+
+On a page:
+
+```tsx
+import { downloadPrivateFile, openPrivateFile, privateLinkUrl } from '../lib/privateLinks';
+
+await openPrivateFile(() => trialService.getDocumentLink(trialId));   // opens it in a new tab
+downloadPrivateFile(link.url);                                         // a link made with download=True
+<video src={privateLinkUrl(link.url)} />                               // ask again for a new link when it expires
+```
+
+Ask for a new link each time the file is opened; don't save links.
 
 ## Not in this contract yet
 

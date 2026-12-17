@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException, Depends, status, Query
+from app.core.roles import is_admin, is_health_worker
 from typing import List
 from uuid import UUID
 from app.api.dependencies.connections import get_connection
@@ -45,7 +46,7 @@ async def get_trial_observations(
     current_user: dict = Depends(auth_middleware),
 ):
 
-    if current_user.get("user_type") not in ["hcp", "admin"]:
+    if not (is_health_worker(current_user) or is_admin(current_user)):
          raise HTTPException(
             status_code=403, 
             detail="Access restricted to HCPs"

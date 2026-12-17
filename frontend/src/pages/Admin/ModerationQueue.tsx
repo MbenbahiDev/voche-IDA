@@ -256,7 +256,7 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
   const link = item.post_id && item.community_id ? `/community/${item.community_id}/posts/${item.post_id}` : item.target_link;
   const title = item.post_title ?? item.target_title;
   const typeName = REPORT_TARGET_NAMES[item.target_type] ?? item.target_type;
-  const authorIsAdmin = item.author_type === 'admin';
+  const authorIsAdmin = item.author_role === 'admin';
 
   return (
     <Card className={`p-5 space-y-4 ${item.priority === 'critical' && isOpen ? 'border-red-400/60' : ''}`}>

@@ -33,8 +33,10 @@ async def seed_db(conn):
     
     users_data = [
         {
+            "key": "admin",
             "email": "admin@voche.com",
-            "role": "admin",
+            "role": "other",
+            "platform_role": "admin",
             "display_name": "AdminUser",
             "first_name": "System",
             "last_name": "Admin",
@@ -43,8 +45,9 @@ async def seed_db(conn):
             "bio": "Platform Administrator"
         },
         {
+            "key": "hcp",
             "email": "doctor@hospital.com",
-            "role": "hcp",
+            "role": "healthcare_professional",
             "display_name": "Dr. Smith",
             "first_name": "John",
             "last_name": "Smith",
@@ -58,6 +61,7 @@ async def seed_db(conn):
             "bio": "Oncologist with 10 years experience."
         },
         {
+            "key": "patient",
             "email": "patient@example.com",
             "role": "patient",
             "display_name": "JaneDoe",
@@ -68,6 +72,7 @@ async def seed_db(conn):
             "bio": "Patient advocate."
         },
         {
+            "key": "caregiver",
             "email": "caregiver@example.com",
             "role": "caregiver",
             "display_name": "SamCare",
@@ -78,8 +83,9 @@ async def seed_db(conn):
             "bio": "Caring for a family member."
         },
         {
+            "key": "org_member",
             "email": "org_admin@pharma.com",
-            "role": "org_member",
+            "role": "industry",
             "display_name": "PharmaRep",
             "first_name": "Robert",
             "last_name": "Pharma",
@@ -96,26 +102,27 @@ async def seed_db(conn):
         
         uid = await conn.fetchval("""
             INSERT INTO users (
-                email, password_hash, user_type, display_name, first_name, last_name, 
+                email, password_hash, user_type, platform_role, display_name, first_name, last_name, 
                 status, is_active, is_verified, profile_completed,
                 notification_preferences, verification, avatar
             ) 
             VALUES (
-                $1, $2, $3, $4, $5, $6,
+                $1, $2, $3, $10, $4, $5, $6,
                 'active', TRUE, $7, TRUE, 
                 '{"emailAlerts": true, "pushNotifications": true, "frequency": "instant", "notificationTypes": {"trial_match": true, "trial_alert": true, "community_reply": true, "community_like": true, "event_reminder": true, "event_update": true, "org_request_update": true, "resource_update": true, "survey_available": true, "system_announcement": true}}'::jsonb,
                 $8, $9
             )
             ON CONFLICT (email) DO UPDATE SET 
                 user_type = EXCLUDED.user_type,
+                platform_role = EXCLUDED.platform_role,
                 is_verified = EXCLUDED.is_verified,
                 verification = EXCLUDED.verification,
                 avatar = EXCLUDED.avatar
             RETURNING id
         """, u["email"], pwd_hash, u["role"], u["display_name"], u["first_name"], u["last_name"], 
-           u["is_verified"], json.dumps(u["verification"]), avatar_url)
+           u["is_verified"], json.dumps(u["verification"]), avatar_url, u.get("platform_role", "user"))
         
-        user_ids[u["role"]] = uid
+        user_ids[u["key"]] = uid
         
         # User Profile
         await conn.execute("""
@@ -126,12 +133,12 @@ async def seed_db(conn):
 
     # The demo doctor's license, already approved by the admin, so Doctor Tools shows it as verified
     await conn.execute("""
-        INSERT INTO doctor_verifications (
+        INSERT INTO verifications (
             user_id, license_number, institution, country, specialization,
             status, reviewed_by, reviewed_at
         )
         SELECT $1::uuid, 'MD554433', 'General Hospital', 'USA', 'Oncology', 'approved', $2::uuid, NOW()
-        WHERE NOT EXISTS (SELECT 1 FROM doctor_verifications WHERE user_id = $1::uuid)
+        WHERE NOT EXISTS (SELECT 1 FROM verifications WHERE user_id = $1::uuid)
     """, user_ids["hcp"], user_ids["admin"])
 
     logger.info("✅ Users seeded.")
@@ -490,8 +497,8 @@ async def seed_db(conn):
 
     orgs_data = [
         {"name": "VocheResearch Institute", "type": "research_institution", "country": "USA", "description": "Leading research center for oncology.", "website": "https://voche-research.org", "email": "contact@voche-research.org", "membership_status": "verified"},
-        {"name": "Global Health Pharma", "type": "pharma", "country": "UK", "description": "Global pharmaceutical company.", "website": "https://globalhealth.com", "email": "info@globalhealth.com", "membership_status": "partner"},
-        {"name": "National Cancer Foundation", "type": "advocacy_group", "country": "Canada", "description": "Advocating for patient rights.", "website": "https://ncf.ca", "email": "advocacy@ncf.ca", "membership_status": "affiliated"},
+        {"name": "Global Health Pharma", "type": "corporate", "country": "UK", "description": "Global pharmaceutical company.", "website": "https://globalhealth.com", "email": "info@globalhealth.com", "membership_status": "partner"},
+        {"name": "National Cancer Foundation", "type": "patient_group", "country": "Canada", "description": "Advocating for patient rights.", "website": "https://ncf.ca", "email": "advocacy@ncf.ca", "membership_status": "affiliated"},
         {"name": "Advanced Oncology Clinics", "type": "hospital", "country": "Germany", "description": "Top tier oncology hospital.", "website": "https://advancedoncology.de", "email": "contact@advancedoncology.de", "membership_status": "verified"},
         {"name": "Euro Data Consortium", "type": "research_institution", "country": "France", "description": "European data sharing consortium.", "website": "https://eurodata.eu", "email": "hello@eurodata.eu", "membership_status": "partner"},
     ]
@@ -499,8 +506,8 @@ async def seed_db(conn):
     org_ids = []
     for o in orgs_data:
         oid = await conn.fetchval("""
-            INSERT INTO organizations (org_id, org_name, org_type, country, description, website, contact_email, membership_status, member_count)
-            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 0)
+            INSERT INTO organizations (org_id, org_name, org_type, country, description, website, contact_email, membership_status, member_count, verification_status)
+            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 0, CASE WHEN $7 = 'verified' THEN 'verified' ELSE 'unverified' END)
             RETURNING org_id
         """, o["name"], o["type"], o["country"], o["description"], o["website"], o["email"], o["membership_status"])
         org_ids.append(oid)
@@ -525,6 +532,8 @@ async def seed_db(conn):
     # Org Members Seed (5 records)
     org_members = [
         (org_ids[0], user_ids.get("org_member"), 'admin', 'approved'),
+        # The industry demo user also runs the (not yet verified) pharma company
+        (org_ids[1], user_ids.get("org_member"), 'admin', 'approved'),
         (org_ids[0], user_ids.get("hcp"), 'member', 'approved'),
         (org_ids[0], user_ids.get("patient"), 'member', 'pending'),
         (org_ids[1], user_ids.get("admin"), 'admin', 'approved'),

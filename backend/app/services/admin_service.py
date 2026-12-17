@@ -43,7 +43,9 @@ async def admin_overview(conn) -> Dict[str, Any]:
             (SELECT COUNT(*) FROM content_reports WHERE status = ANY($1::text[])) AS open_reports,
             (SELECT COUNT(*) FROM content_reports
               WHERE status = ANY($1::text[]) AND priority = 'critical') AS critical_reports,
-            (SELECT COUNT(*) FROM doctor_verifications WHERE status = 'pending') AS pending_licences,
+            (SELECT COUNT(*) FROM verifications
+              WHERE status = 'pending' AND target_type = 'health_worker') AS pending_licences,
+            (SELECT COUNT(*) FROM verifications WHERE status = 'pending') AS pending_verifications,
             (SELECT COUNT(*) FROM resources WHERE approval_status = 'pending') AS pending_resources,
             (SELECT COUNT(*) FROM events WHERE approval_status = 'pending') AS pending_events
         """,
@@ -52,6 +54,10 @@ async def admin_overview(conn) -> Dict[str, Any]:
     by_type = await conn.fetch(
         "SELECT COALESCE(user_type, 'no_role') AS user_type, COUNT(*) AS total "
         "FROM users WHERE status <> 'deleted' GROUP BY 1 ORDER BY 2 DESC"
+    )
+    team = await conn.fetch(
+        "SELECT platform_role, COUNT(*) AS total FROM users "
+        "WHERE status <> 'deleted' AND platform_role <> 'user' GROUP BY 1"
     )
     activity = await conn.fetchrow(
         """
@@ -80,6 +86,8 @@ async def admin_overview(conn) -> Dict[str, Any]:
         "users": {
             "total": sum(r["total"] for r in by_type),
             "by_type": {r["user_type"]: r["total"] for r in by_type},
+            # The VOCHE Team, also counted in by_type under their own type
+            "by_role": {"security": 0, "admin": 0, **{r["platform_role"]: r["total"] for r in team}},
             "new_last_7_days": activity["new_users"],
             "suspended": activity["suspended"],
         },

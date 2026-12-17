@@ -6,24 +6,27 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { adminService } from '../../services/adminService';
 import ApprovalsQueue from './ApprovalsQueue';
-import LicenceQueue from './LicenceQueue';
 import ModerationQueue from './ModerationQueue';
 import SystemPanel from './SystemPanel';
+import VerificationQueue from './VerificationQueue';
 
-type TabId = 'moderation' | 'licences' | 'approvals' | 'system';
+type TabId = 'moderation' | 'verifications' | 'approvals' | 'system';
 
 const TABS: { id: TabId; label: string; icon: ReactNode }[] = [
   { id: 'moderation', label: 'Moderation queue', icon: <ShieldAlert size={16} /> },
-  { id: 'licences', label: 'Doctor licences', icon: <BadgeCheck size={16} /> },
+  { id: 'verifications', label: 'Verifications', icon: <BadgeCheck size={16} /> },
   { id: 'approvals', label: 'Resources & events', icon: <BookOpen size={16} /> },
   { id: 'system', label: 'System & audit log', icon: <ServerCog size={16} /> },
 ];
 
-/** The admin portal at /admin: moderation, licence checks, approvals, and system health with the audit log. */
+/** The admin portal at /admin: moderation, verifications, approvals, and system health with the audit log.
+ * Security staff only see the verifications for now. */
 export default function AdminDashboard() {
   const { user, isAuthenticated, isLoading } = useAuthContext();
   const [params, setParams] = useSearchParams();
-  const isAdmin = user?.user_type === 'admin';
+  const isAdmin = user?.platform_role === 'admin';
+  const isSecurity = isAdmin || user?.platform_role === 'security';
+  const tabs = isAdmin ? TABS : TABS.filter(t => t.id === 'verifications');
 
   const overview = useQuery({
     queryKey: ['admin', 'overview'],
@@ -40,28 +43,31 @@ export default function AdminDashboard() {
     );
   }
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (!isAdmin) return <Navigate to="/403" replace />;
+  if (!isSecurity) return <Navigate to="/403" replace />;
 
-  const requested = params.get('tab') as TabId | null;
-  const tab: TabId = TABS.some(t => t.id === requested) ? requested! : 'moderation';
+  // Old links said tab=licences
+  const requested = (params.get('tab') === 'licences' ? 'verifications' : params.get('tab')) as TabId | null;
+  const tab: TabId = tabs.some(t => t.id === requested) ? requested! : tabs[0].id;
   const queues = overview.data?.queues;
   const counts: Partial<Record<TabId, number>> = queues ? {
     moderation: queues.open_reports,
-    licences: queues.pending_licences,
+    verifications: queues.pending_verifications,
     approvals: queues.pending_resources + queues.pending_events,
   } : {};
-  const waiting = (counts.moderation ?? 0) + (counts.licences ?? 0) + (counts.approvals ?? 0);
+  const waiting = (counts.moderation ?? 0) + (counts.verifications ?? 0) + (counts.approvals ?? 0);
 
   return (
     <div className="container mx-auto p-4 md:p-8 max-w-6xl animate-in fade-in duration-500">
       <PageHeader
-        title="Admin portal"
-        description="Review reported content, doctor licences, and what members submit, and keep an eye on the platform."
-        badgeText={queues ? (waiting ? `${waiting} waiting for review` : 'All caught up') : 'Administrator'}
+        title={isAdmin ? 'Admin portal' : 'VOCHE Team / Security'}
+        description={isAdmin
+          ? 'Review reported content, verifications, and what members submit, and keep an eye on the platform.'
+          : 'Check the licences, organisations and company accounts sent for verification.'}
+        badgeText={queues ? (waiting ? `${waiting} waiting for review` : 'All caught up') : isAdmin ? 'Administrator' : 'Security'}
       />
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin sections">
-        {TABS.map(t => {
+        {tabs.map(t => {
           const active = tab === t.id;
           const count = counts[t.id];
           const urgent = t.id === 'moderation' && !!queues?.critical_reports;
@@ -96,7 +102,7 @@ export default function AdminDashboard() {
 
       <div className="mt-6" role="tabpanel">
         {tab === 'moderation' && <ModerationQueue />}
-        {tab === 'licences' && <LicenceQueue />}
+        {tab === 'verifications' && <VerificationQueue />}
         {tab === 'approvals' && <ApprovalsQueue resourceCount={queues?.pending_resources} eventCount={queues?.pending_events} />}
         {tab === 'system' && <SystemPanel overview={overview.data} loading={overview.isLoading} />}
       </div>

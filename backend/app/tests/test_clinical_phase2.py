@@ -58,7 +58,7 @@ async def user(client, email, user_type="patient", verified=False, condition=Non
     })
     async with PostgresDB.get_pool().acquire() as conn:
         uid = await conn.fetchval(
-            "UPDATE users SET user_type = $2, is_verified = $3, country = $4 WHERE email = $1 RETURNING id",
+            "UPDATE users SET user_type = CASE WHEN $2 = 'admin' THEN 'other' ELSE $2 END, platform_role = CASE WHEN $2 = 'admin' THEN 'admin' ELSE 'user' END, is_verified = $3, country = $4 WHERE email = $1 RETURNING id",
             email, user_type, verified, country,
         )
         if condition:
@@ -165,8 +165,8 @@ async def test_screen_endpoint(client):
 
 async def test_referral_flow_for_existing_patient(client, sent_emails):
     trial_id = await trial("Referral Trial")
-    hcp, _ = await user(client, "doc_ok@example.com", "hcp", verified=True)
-    unverified, _ = await user(client, "doc_new@example.com", "hcp", verified=False)
+    hcp, _ = await user(client, "doc_ok@example.com", "healthcare_professional", verified=True)
+    unverified, _ = await user(client, "doc_new@example.com", "healthcare_professional", verified=False)
     patient, patient_id = await user(client, "pat_ref@example.com")
     other, _ = await user(client, "pat_other@example.com")
     body = {"patient_email": "Pat_Ref@example.com", "clinical_notes": "Meets age criteria"}
@@ -201,7 +201,7 @@ async def test_referral_flow_for_existing_patient(client, sent_emails):
 async def test_referral_by_email_is_claimed_after_signup_and_closed_trials_refused(client, sent_emails):
     trial_id = await trial("Email Referral Trial")
     closed_id = await trial("Closed Trial", status="Completed")
-    hcp, _ = await user(client, "doc_mail@example.com", "hcp", verified=True)
+    hcp, _ = await user(client, "doc_mail@example.com", "healthcare_professional", verified=True)
 
     body = {"patient_email": "future_patient@example.com"}
     assert (await client.post(f"/api/v1/trials/{closed_id}/refer", json=body, headers=hcp)).status_code == 409
@@ -222,14 +222,14 @@ async def test_referral_survives_email_failure(client, monkeypatch):
         raise Exception("SMTP down")
     monkeypatch.setattr(EmailService, "send_trial_referral", staticmethod(broken))
     trial_id = await trial("Mail Outage Trial")
-    hcp, _ = await user(client, "doc_outage@example.com", "hcp", verified=True)
+    hcp, _ = await user(client, "doc_outage@example.com", "healthcare_professional", verified=True)
     res = await client.post(f"/api/v1/trials/{trial_id}/refer", json={"patient_email": "x@example.com"}, headers=hcp)
     assert res.status_code == 201
 
 
 async def test_unverified_hcp_cannot_submit_observations(client):
     trial_id = await trial("Observation Trial")
-    unverified, _ = await user(client, "doc_obs@example.com", "hcp", verified=False)
+    unverified, _ = await user(client, "doc_obs@example.com", "healthcare_professional", verified=False)
     res = await client.post("/api/v1/clinical-observations/", headers=unverified, json={
         "trial_id": trial_id, "summary": "Observed improvement in symptoms", "feedback_data": {}, "severity": "low",
     })
@@ -240,7 +240,7 @@ async def test_unverified_hcp_cannot_submit_observations(client):
 
 async def test_consent_signs_once_after_accepting_and_enrolls(client, sent_emails):
     trial_id = await trial("Consent Trial")
-    hcp, _ = await user(client, "doc_consent@example.com", "hcp", verified=True)
+    hcp, _ = await user(client, "doc_consent@example.com", "healthcare_professional", verified=True)
     patient, patient_id = await user(client, "pat_consent@example.com")
     other, _ = await user(client, "pat_consent_other@example.com")
     ref = (await client.post(f"/api/v1/trials/{trial_id}/refer",
@@ -277,9 +277,9 @@ async def test_consent_signs_once_after_accepting_and_enrolls(client, sent_email
 async def test_admin_assigns_manager_who_can_change_status(client):
     trial_id = await trial("Managed Trial")
     admin, _ = await user(client, "mgr_admin@example.com", "admin")
-    doc, _ = await user(client, "mgr_doc@example.com", "hcp", verified=True)
-    other_doc, _ = await user(client, "mgr_other@example.com", "hcp", verified=True)
-    await user(client, "mgr_unverified@example.com", "hcp")
+    doc, _ = await user(client, "mgr_doc@example.com", "healthcare_professional", verified=True)
+    other_doc, _ = await user(client, "mgr_other@example.com", "healthcare_professional", verified=True)
+    await user(client, "mgr_unverified@example.com", "healthcare_professional")
 
     url = f"/api/v1/trials/{trial_id}/manager"
     assert (await client.patch(url, json={"hcp_email": "mgr_doc@example.com"}, headers=doc)).status_code == 403
@@ -310,8 +310,8 @@ async def test_recent_observations_cover_own_and_managed_trials(client):
     managed_id = await trial("Obs Managed Trial")
     other_id = await trial("Obs Other Trial")
     admin, _ = await user(client, "obs_admin@example.com", "admin")
-    doc, _ = await user(client, "obs_doc@example.com", "hcp", verified=True)
-    colleague, _ = await user(client, "obs_colleague@example.com", "hcp", verified=True)
+    doc, _ = await user(client, "obs_doc@example.com", "healthcare_professional", verified=True)
+    colleague, _ = await user(client, "obs_colleague@example.com", "healthcare_professional", verified=True)
     await client.patch(f"/api/v1/trials/{managed_id}/manager", json={"hcp_email": "obs_doc@example.com"}, headers=admin)
 
     def obs(tid, text):
@@ -333,7 +333,7 @@ async def test_patient_self_enrolls_through_consent(client, sent_emails):
     trial_id = await trial("Self Enroll Trial")
     closed_id = await trial("Closed Enroll Trial", status="Completed")
     patient, patient_id = await user(client, "self_pat@example.com")
-    doc, _ = await user(client, "self_doc@example.com", "hcp", verified=True)
+    doc, _ = await user(client, "self_doc@example.com", "healthcare_professional", verified=True)
 
     assert (await client.post(f"/api/v1/trials/{trial_id}/enroll", headers=doc)).status_code == 403
     assert (await client.post(f"/api/v1/trials/{closed_id}/enroll", headers=patient)).status_code == 409
@@ -355,7 +355,7 @@ async def test_patient_self_enrolls_through_consent(client, sent_emails):
 async def test_self_enroll_reuses_open_doctor_referral(client, sent_emails):
     trial_id = await trial("Reuse Referral Trial")
     patient, _ = await user(client, "reuse_pat@example.com")
-    doc, _ = await user(client, "reuse_doc@example.com", "hcp", verified=True)
+    doc, _ = await user(client, "reuse_doc@example.com", "healthcare_professional", verified=True)
     ref = (await client.post(f"/api/v1/trials/{trial_id}/refer", json={"patient_email": "reuse_pat@example.com"}, headers=doc)).json()
     enrolled = (await client.post(f"/api/v1/trials/{trial_id}/enroll", headers=patient)).json()
     assert (enrolled["id"], enrolled["status"], enrolled["hcp_name"]) == (ref["id"], "consent_pending", ref["hcp_name"])

@@ -1,6 +1,7 @@
 import { apiClient } from "../lib/apiClient";
 import { RESOURCES } from "../lib/api";
 import type { Resource } from "../types/db";
+import type { PrivateLink } from "../lib/privateLinks";
 
 export interface ResourceFilters {
   search?: string;
@@ -95,17 +96,20 @@ export const resourceService = {
     return response.data;
   },
 
-  /** Counts the download and says whether the resource is an uploaded file or a link. */
+  /**
+   * Counts the download and says whether the resource is an uploaded file or a web link.
+   * For a file, download_url works for a few minutes and downloads it.
+   */
   getDownload: async (
     id: string,
-  ): Promise<{ has_file: boolean; download_url?: string | null; file_name?: string | null }> => {
+  ): Promise<{ has_file: boolean; download_url?: string | null; expires_at?: string; file_name?: string | null }> => {
     const response = await apiClient.get(RESOURCES.DOWNLOAD(id));
     return response.data;
   },
 
-  /** The uploaded file, fetched with the user's login so resources that need sign-in work too. */
-  getFile: async (id: string): Promise<Blob> => {
-    const response = await apiClient.get(RESOURCES.FILE(id), { responseType: "blob" });
+  /** A link to view or play the uploaded file. It works for a few minutes; sign-in rules are checked first. */
+  getFileLink: async (id: string): Promise<PrivateLink> => {
+    const response = await apiClient.get(RESOURCES.FILE(id));
     return response.data;
   },
 };

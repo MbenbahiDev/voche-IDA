@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import Optional, List, Any, Dict
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Form, status
+from app.core.roles import is_admin, is_health_worker
 from pydantic import BaseModel, EmailStr
 import os
 import shutil
@@ -215,10 +216,10 @@ async def submit_verification(
     conn=Depends(get_connection)
 ):
     """
-    Submit verification documents (HCP only). Saved in doctor_verifications,
+    Submit verification documents (HCP only). Saved in verifications (health_worker),
     so the request reaches the admin queue. Same as POST /doctors/verification/upload.
     """
-    if current_user.get('user_type') != 'hcp':
+    if not is_health_worker(current_user):
         raise HTTPException(status_code=403, detail="Only HCP users can submit verification.")
 
     profile = await ProfileModel(conn).get_profile_by_user_id(current_user['id'])
@@ -247,7 +248,7 @@ async def delete_verification(
     """
     Withdraw a pending verification request and delete its document.
     """
-    if current_user.get('user_type') not in ('hcp', 'admin'):
+    if not (is_health_worker(current_user) or is_admin(current_user)):
         raise HTTPException(status_code=403, detail="Only HCP users can access verification.")
 
     row = await DoctorModel(conn).withdraw_pending_verification(current_user['id'])
@@ -272,7 +273,7 @@ async def update_verification(
     """
     Update a pending verification request, optionally replacing its document.
     """
-    if current_user.get('user_type') != 'hcp':
+    if not is_health_worker(current_user):
         raise HTTPException(status_code=403, detail="Only HCP users can access verification.")
 
     model = DoctorModel(conn)
@@ -316,10 +317,11 @@ async def complete_onboarding(
     conn=Depends(get_transaction)
 ):
     """
-    Finish the onboarding wizard. The role is required only if the account has none yet;
-    interests and location can be skipped and completed later from the dashboard.
+    Finish the onboarding wizard. The role is required only if the account has none yet
+    (or was asked to choose it again); interests and location can be skipped.
     """
-    current_role = current_user.get('user_type')
+    needs_review = await conn.fetchval("SELECT user_type_needs_review FROM users WHERE id = $1", current_user['id'])
+    current_role = None if needs_review else current_user.get('user_type')
     if not current_role and not data.user_type:
         raise HTTPException(status_code=400, detail="Please choose your role to continue.")
     if current_role and data.user_type and data.user_type != current_role:

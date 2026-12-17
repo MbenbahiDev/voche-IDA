@@ -1,6 +1,7 @@
 import { apiClient } from '../lib/apiClient';
 import { DOCTORS, EVENTS, RESOURCES, SYSTEM } from '../lib/api';
 import type { Event, Resource } from '../types/db';
+import type { PrivateLink } from '../lib/privateLinks';
 
 export interface AdminOverview {
   health: {
@@ -15,12 +16,16 @@ export interface AdminOverview {
     open_reports: number;
     critical_reports: number;
     pending_licences: number;
+    /** Licences, organisations and company accounts */
+    pending_verifications: number;
     pending_resources: number;
     pending_events: number;
   };
   users: {
     total: number;
     by_type: Record<string, number>;
+    /** The VOCHE Team, also counted in by_type */
+    by_role: { security: number; admin: number };
     new_last_7_days: number;
     suspended: number;
   };
@@ -100,9 +105,9 @@ export const adminService = {
     return response.data;
   },
 
-  /** The uploaded licence, for viewing in a new tab. */
-  getLicenceDocument: async (id: string): Promise<Blob> => {
-    const response = await apiClient.get(DOCTORS.DOCUMENT(id), { responseType: 'blob', timeout: 60000 });
+  /** A link to the uploaded licence that works for a few minutes. */
+  getLicenceDocumentLink: async (id: string): Promise<PrivateLink> => {
+    const response = await apiClient.get(DOCTORS.DOCUMENT(id));
     return response.data;
   },
 

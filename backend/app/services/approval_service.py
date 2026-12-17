@@ -7,6 +7,7 @@ Admins' own resources and events are published straight away; everything else wa
 import logging
 import uuid
 from typing import Any, Dict, Optional, Tuple
+from app.core.roles import is_admin, HEALTH_WORKER
 
 from fastapi import HTTPException, UploadFile
 
@@ -55,7 +56,7 @@ class ApprovalError(Exception):
 async def resource_submission_access(conn, user: Optional[Dict[str, Any]]) -> Tuple[bool, Optional[str]]:
     if not user:
         return False, "Sign in to share a resource."
-    if user.get("user_type") == "admin":
+    if is_admin(user):
         return True, None
     row = await conn.fetchrow(
         """
@@ -70,7 +71,7 @@ async def resource_submission_access(conn, user: Optional[Dict[str, Any]]) -> Tu
     )
     if not row:
         return False, CANT_SUBMIT
-    if row["user_type"] == "hcp":
+    if row["user_type"] == HEALTH_WORKER:
         if row["is_verified"]:
             return True, None
         if not row["approved_member"]:
@@ -136,10 +137,6 @@ async def delete_resource_file(key: Optional[str]) -> None:
         await get_private_storage().delete(key)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Could not delete resource file {key}: {e}")
-
-
-async def read_resource_file(key: str) -> Optional[bytes]:
-    return await get_private_storage().read(key)
 
 
 # ======================================================================
@@ -235,10 +232,10 @@ async def tell_admins_event_suggested(conn, event: Dict[str, Any]) -> None:
     })
 
 
-async def tell_admins(conn, notif_type: NotificationType, message: Dict[str, Any]) -> None:
-    """Notify every admin. A failure is logged and never fails the submission."""
+async def tell_admins(conn, notif_type: NotificationType, message: Dict[str, Any], include_security: bool = False) -> None:
+    """Notify every admin (and Security staff, if asked). A failure is logged and never fails the submission."""
     try:
-        await NotificationService(conn).notify_admins(notif_type, message)
+        await NotificationService(conn).notify_admins(notif_type, message, include_security=include_security)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Could not notify admins: {e}")
 

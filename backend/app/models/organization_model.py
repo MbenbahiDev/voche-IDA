@@ -45,7 +45,8 @@ class OrganizationModel(DBModel):
         query = f"""
             SELECT 
                 org_id, org_name, org_type, country, description, 
-                website, membership_status, contact_email, logo, member_count, joined_date
+                website, membership_status, contact_email, logo, member_count, joined_date,
+                verification_status, conflicts_of_interest, is_ida_member
             FROM organizations
             {where_str}
             ORDER BY org_name ASC
@@ -71,7 +72,8 @@ class OrganizationModel(DBModel):
         query = """
             SELECT 
                 org_id, org_name, org_type, country, description, 
-                website, membership_status, contact_email, logo, member_count, joined_date
+                website, membership_status, contact_email, logo, member_count, joined_date,
+                verification_status, conflicts_of_interest, is_ida_member
             FROM organizations
             WHERE org_id = $1
         """

@@ -34,7 +34,7 @@ export default function TrialDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { isAuthenticated, openAuthModal, user } = useAuthContext();
-  const isVerifiedHcp = user?.user_type === "hcp" && user.is_verified;
+  const isVerifiedHcp = user?.user_type === "healthcare_professional" && user.is_verified;
 
   const { data: trial, isLoading, error } = useTrialById(id);
   const { data: allTrials = [] } = useTrials();

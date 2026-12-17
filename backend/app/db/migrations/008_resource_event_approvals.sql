@@ -1,5 +1,5 @@
 -- Migration 008: approval of submitted resources and suggested events
--- Runs on every startup, so every statement is safe to run again.
+-- Safe to run again: databases from before schema_migrations run it one more time.
 -- Existing resources and events default to 'approved' so everything already live stays visible.
 
 -- 1. Resources ----------------------------------------------------------------

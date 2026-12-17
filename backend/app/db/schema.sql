@@ -17,6 +17,7 @@
 -- 8. System and engagement
 --
 -- See: docs/conception/dbStrucutre.md for full specification
+-- The migrations in app/db/migrations/ run after this file (app/db/migrate.py)
 -- ============================================================================
 
 -- Enable required PostgreSQL extensions
@@ -34,7 +35,8 @@ SET timezone = 'UTC';
 -- users: Core identity and access control
 -- -----------------------------------------------------------------------------
 -- Purpose: Main user authentication and profile data
--- Roles: patient, caregiver, hcp (healthcare professional), org_member, admin
+-- Types: patient, caregiver, healthcare_professional, researcher, student, civil_society,
+--        policymaker, industry, other. Roles (platform_role): user, security, admin
 -- Notes: Email is primary login credential, password_hash uses Argon2/Bcrypt
 --        (NULL for Google sign-in users without a password)
 -- -----------------------------------------------------------------------------
@@ -48,7 +50,22 @@ CREATE TABLE users (
     password_hash VARCHAR(255),
 
     -- User Identity
-    user_type VARCHAR(50),                       -- patient, caregiver, hcp, org_member, admin (NULL until chosen during onboarding)
+    user_type VARCHAR(50),                       -- one of 9 types, see check_user_type (NULL until chosen during onboarding)
+    user_type_needs_review BOOLEAN NOT NULL DEFAULT FALSE, -- asked to choose their type again (former organisation members)
+    platform_role VARCHAR(20) NOT NULL DEFAULT 'user', -- user, security, admin (the VOCHE Team)
+    audience VARCHAR(20) GENERATED ALWAYS AS (     -- worked out from user_type, see app/core/roles.py
+        CASE user_type
+            WHEN 'patient' THEN 'patient'
+            WHEN 'caregiver' THEN 'patient'
+            WHEN 'healthcare_professional' THEN 'health_worker'
+            WHEN 'researcher' THEN 'researcher'
+            WHEN 'student' THEN 'researcher'
+            WHEN 'industry' THEN 'corporate'
+            WHEN 'civil_society' THEN 'everyone'
+            WHEN 'policymaker' THEN 'everyone'
+            WHEN 'other' THEN 'everyone'
+        END
+    ) STORED,
     display_name VARCHAR(100) NOT NULL,
     first_name VARCHAR(100),
     last_name VARCHAR(100),
@@ -81,12 +98,17 @@ CREATE TABLE users (
     onboarding_completed_at TIMESTAMPTZ,
 
     -- Constraints
-    CONSTRAINT check_user_type CHECK (user_type IN ('patient', 'caregiver', 'hcp', 'org_member', 'admin')),
+    CONSTRAINT check_user_type CHECK (user_type IN (
+        'patient', 'caregiver', 'healthcare_professional', 'researcher', 'student',
+        'civil_society', 'policymaker', 'industry', 'other'
+    )),
+    CONSTRAINT check_platform_role CHECK (platform_role IN ('user', 'security', 'admin')),
     CONSTRAINT check_user_status CHECK (status IN ('active', 'onboarding', 'suspended', 'pending', 'deleted'))
 );
 
 COMMENT ON TABLE users IS 'Core user authentication and identity management';
-COMMENT ON COLUMN users.user_type IS 'User role: patient, caregiver, hcp, org_member, or admin';
+COMMENT ON COLUMN users.user_type IS 'Who the user is: one of 9 self-declared types';
+COMMENT ON COLUMN users.platform_role IS 'What the user may do: user, security or admin (never shown as superuser)';
 COMMENT ON COLUMN users.consent_given IS 'GDPR/HIPAA consent acknowledgment flag';
 
 
@@ -155,7 +177,7 @@ CREATE TABLE organizations (
     
     -- Organization Details
     org_name VARCHAR(255) UNIQUE NOT NULL,
-    org_type VARCHAR(100) NOT NULL,              -- hospital, research_institution, advocacy_group, pharma
+    org_type VARCHAR(100) NOT NULL,              -- see check_org_type; corporate = industry
     description TEXT,
     country VARCHAR(100) NOT NULL,
     website VARCHAR(255),
@@ -163,6 +185,9 @@ CREATE TABLE organizations (
     
     -- Membership
     membership_status VARCHAR(50) DEFAULT 'pending', -- pending, partner, affiliated, verified
+    verification_status VARCHAR(20) NOT NULL DEFAULT 'unverified', -- unverified, pending, verified, rejected (by Security)
+    conflicts_of_interest TEXT,                  -- given by the organisation, shown on its sponsored content
+    is_ida_member BOOLEAN NOT NULL DEFAULT FALSE,
     joined_date DATE DEFAULT NOW(),
     contact_email VARCHAR(255) NOT NULL,
     
@@ -174,7 +199,11 @@ CREATE TABLE organizations (
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     
     -- Constraints
-    CONSTRAINT check_org_type CHECK (org_type IN ('hospital', 'research_institution', 'advocacy_group', 'pharma', 'other')),
+    CONSTRAINT check_org_type CHECK (org_type IN (
+    'hospital', 'research_institution', 'member_research', 'corporate', 'patient_group',
+    'coalition', 'ngo', 'other'
+    )),
+    CONSTRAINT check_org_verification_status CHECK (verification_status IN ('unverified', 'pending', 'verified', 'rejected')),
     CONSTRAINT check_membership_status CHECK (membership_status IN ('pending', 'partner', 'affiliated', 'verified'))
 );
 
@@ -432,7 +461,7 @@ CREATE TABLE IF NOT EXISTS trial_sync_logs (
     CONSTRAINT check_sync_status CHECK (status IN ('running', 'success', 'failed'))
 );
 
--- trial_consents (Phase 2, migration 006_trial_consents.sql)
+-- trial_consents (Phase 2, migration 006_oauth_and_account_states.sql)
 CREATE TABLE IF NOT EXISTS trial_consents (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     referral_id UUID NOT NULL UNIQUE REFERENCES trial_referrals(id) ON DELETE CASCADE,
@@ -947,36 +976,47 @@ COMMENT ON COLUMN resources.rating IS 'Calculated average rating from resource_r
 
 
 -- ============================================================================
--- 7. DOCTOR VERIFICATION
+-- 7. VERIFICATION (health workers, organisations, company reps)
 -- ============================================================================
 
 -- -----------------------------------------------------------------------------
--- doctor_verifications: Verification requests for HCPs
+-- verifications: requests reviewed by Security (was doctor_verifications)
 -- -----------------------------------------------------------------------------
--- Purpose: Vet doctors before allowing them access to restricted features
--- Workflow: User submits -> Admin reviews -> Approved/Rejected
+-- health_worker: a licence. organisation: an organisation's registration, sent by
+-- one of its admins. corporate_rep: a company employee and the company they represent.
+-- Workflow: submitted -> pending -> approved or rejected; approved can be revoked
 -- -----------------------------------------------------------------------------
 
-CREATE TABLE doctor_verifications (
+CREATE TABLE verifications (
     verification_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    license_number VARCHAR(100) NOT NULL,
-    institution VARCHAR(255) NOT NULL,
-    country VARCHAR(100) NOT NULL,
-    specialization VARCHAR(100) NOT NULL,
-    status VARCHAR(50) DEFAULT 'pending', -- pending, approved, rejected
+    target_type VARCHAR(20) NOT NULL DEFAULT 'health_worker', -- health_worker, organisation, corporate_rep
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- who sent it
+    organisation_id UUID REFERENCES organizations(org_id) ON DELETE CASCADE,
+    license_number VARCHAR(100) NOT NULL,       -- licence or registration number
+    issuing_authority VARCHAR(255),
+    role_title VARCHAR(150),                    -- company reps: their job
+    conflicts_of_interest TEXT,                 -- organisations and company reps
+    institution VARCHAR(255),                   -- health workers only
+    country VARCHAR(100),
+    specialization VARCHAR(100),
+    status VARCHAR(50) DEFAULT 'pending', -- pending, approved, rejected, revoked
     reviewed_by UUID REFERENCES users(id),
     reviewed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     rejection_reason TEXT,
-    document_url TEXT,                    -- Uploaded licence (private file)
+    review_notes TEXT,                    -- Security's note, also when approving or revoking
+    document_url TEXT,                    -- Uploaded document (private file)
     issuing_region VARCHAR(100),
     expiration_date DATE,
 
-    CONSTRAINT check_verification_status CHECK (status IN ('pending', 'approved', 'rejected'))
+    CONSTRAINT check_verification_status CHECK (status IN ('pending', 'approved', 'rejected', 'revoked')),
+    CONSTRAINT check_verification_target CHECK (
+        target_type = 'health_worker'
+        OR (target_type IN ('organisation', 'corporate_rep') AND organisation_id IS NOT NULL)
+    )
 );
 
-COMMENT ON TABLE doctor_verifications IS 'Verification requests submitted by HCP users';
+COMMENT ON TABLE verifications IS 'Verification requests reviewed by Security: health workers, organisations, company reps';
 
 
 -- ============================================================================
@@ -1092,7 +1132,7 @@ CREATE TABLE surveys (
     consent_text TEXT,
     
     -- Targeting
-    target_audience JSONB DEFAULT '[]',           -- Array of user types/roles
+    target_audience JSONB DEFAULT '[]',           -- Array of user types (empty = everyone)
     estimated_time VARCHAR(50),
     
     -- Status

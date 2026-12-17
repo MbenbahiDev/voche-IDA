@@ -81,10 +81,11 @@ class UserModel(DBModel):
         """)
 
     async def complete_onboarding(self, user_id: str, user_type: Optional[str]) -> None:
-        """Save the chosen role (if the user had none) and mark onboarding as finished."""
+        """Save the chosen type (if the user had none, or was asked to choose again) and mark onboarding as finished."""
         await self.conn.execute("""
             UPDATE users SET
-                user_type = COALESCE(user_type, $2),
+                user_type = CASE WHEN user_type IS NULL OR user_type_needs_review THEN COALESCE($2, user_type) ELSE user_type END,
+                user_type_needs_review = FALSE,
                 status = CASE WHEN status = 'onboarding' THEN 'active' ELSE status END,
                 onboarding_completed_at = COALESCE(onboarding_completed_at, NOW()),
                 updated_at = NOW()
@@ -112,7 +113,7 @@ class UserModel(DBModel):
     # Posts, comments, likes, ratings, reports, survey answers and event registrations
     # are kept and now belong to "Deleted User".
     _PERSONAL_DATA_TABLES = (
-        "user_profiles", "doctor_verifications", "password_reset_tokens", "notifications",
+        "user_profiles", "password_reset_tokens", "notifications",
         "trial_saves", "trial_alerts", "organization_members", "working_group_members",
         "user_oauth_accounts",
     )
@@ -126,7 +127,8 @@ class UserModel(DBModel):
                 "SELECT avatar FROM users WHERE id = $1 FOR UPDATE", user_id
             )
             documents = await self.conn.fetch(
-                "SELECT document_url FROM doctor_verifications WHERE user_id = $1 AND document_url IS NOT NULL",
+                "SELECT document_url FROM verifications WHERE user_id = $1 AND document_url IS NOT NULL "
+                "AND target_type <> 'organisation'",
                 user_id,
             )
             await self.conn.execute("""
@@ -148,6 +150,10 @@ class UserModel(DBModel):
                     updated_at = NOW()
                 WHERE id = $1
             """, user_id)
+            # Their own licence and company checks. An organisation's verification belongs to the organisation.
+            await self.conn.execute(
+                "DELETE FROM verifications WHERE user_id = $1 AND target_type <> 'organisation'", user_id
+            )
             for table in self._PERSONAL_DATA_TABLES:
                 await self.conn.execute(f"DELETE FROM {table} WHERE user_id = $1", user_id)
             for table in ("user_activity_log", "platform_feedback"):

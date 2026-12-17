@@ -158,7 +158,7 @@ async def login(client, email, user_type):
     await client.post("/api/v1/auth/register", json={
         "email": email, "password": pwd, "first_name": "T", "last_name": "U", "user_type": "patient"})
     async with PostgresDB.get_pool().acquire() as conn:
-        await conn.execute("UPDATE users SET user_type = $2 WHERE email = $1", email, user_type)
+        await conn.execute("UPDATE users SET user_type = CASE WHEN $2 = 'admin' THEN 'other' ELSE $2 END, platform_role = CASE WHEN $2 = 'admin' THEN 'admin' ELSE 'user' END WHERE email = $1", email, user_type)
     res = await client.post("/api/v1/auth/login", json={"email": email, "password": pwd})
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 

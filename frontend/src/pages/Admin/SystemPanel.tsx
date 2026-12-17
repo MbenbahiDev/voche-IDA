@@ -80,6 +80,10 @@ function Overview({ overview }: { overview: AdminOverview }) {
                 <span className="font-medium">{count}</span>
               </li>
             ))}
+            <li className="flex justify-between border-t border-[hsl(var(--border))] pt-1.5 mt-1.5">
+              <span className="text-muted-foreground">VOCHE Team (security / admin)</span>
+              <span className="font-medium">{users.by_role.security} / {users.by_role.admin}</span>
+            </li>
           </ul>
         </Card>
         <Card className="p-5">

@@ -12,6 +12,7 @@ Endpoints:
 import logging
 from typing import Literal, Optional, List
 from fastapi import APIRouter, Depends, Query, Request, HTTPException
+from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.admin_middleware import admin_required
@@ -169,7 +170,7 @@ async def send_announcement(
         await require_org_admin(data.org_id, current_user, conn)
     else:
         # Global requires Platform Admin
-        if current_user.get("user_type") != "admin":
+        if not is_admin(current_user):
             raise HTTPException(
                 status_code=403, 
                 detail="Global announcements require platform administrator privileges."

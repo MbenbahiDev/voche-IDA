@@ -40,7 +40,7 @@ async def test_clinical_observations_flow(client: AsyncClient, unique_email, aut
     
     # 4. Promote to HCP
     async with pool.acquire() as conn:
-        await conn.execute("UPDATE users SET user_type = 'hcp', is_verified = TRUE WHERE email = $1", unique_email)
+        await conn.execute("UPDATE users SET user_type = 'healthcare_professional', is_verified = TRUE WHERE email = $1", unique_email)
         
     # 5. Submit Success
     resp = await client.post("/api/v1/clinical-observations/", json=payload, headers=headers)

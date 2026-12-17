@@ -3,6 +3,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from app.core.roles import is_admin, is_health_worker
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
@@ -89,11 +90,15 @@ async def survey_manager_required(
     current_user: dict = Depends(auth_middleware),
     conn=Depends(get_connection),
 ) -> dict:
-    """Admins, organization members and verified HCPs can assign surveys and see analytics."""
-    user_type = current_user.get("user_type")
-    if user_type in ("admin", "org_member"):
+    """Admins, approved organization members and verified HCPs can assign surveys and see analytics."""
+    if is_admin(current_user):
         return current_user
-    if user_type == "hcp" and await conn.fetchval("SELECT is_verified FROM users WHERE id = $1", current_user["id"]):
+    if await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM organization_members WHERE user_id = $1 AND status = 'approved')",
+        current_user["id"],
+    ):
+        return current_user
+    if is_health_worker(current_user) and await conn.fetchval("SELECT is_verified FROM users WHERE id = $1", current_user["id"]):
         return current_user
     raise HTTPException(status_code=403, detail="Only admins, organizations and verified HCPs can manage surveys")
 

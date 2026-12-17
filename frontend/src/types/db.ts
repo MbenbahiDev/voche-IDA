@@ -6,14 +6,18 @@
  * 2. Strict type alignment with backend constants and constraints.
  * 3. Dates and Timestamps are represented as strings (ISO 8601) for JSON serialization.
  */
-import type { ReportReason, ReportTargetType } from './blocks';
+import type { Audience, ReportReason, ReportTargetType } from './blocks';
 
 // ============================================================================
 // 1. CORE ENUMS & CONSTANTS
 // ============================================================================
 
 // User & Auth
-export type UserType = 'patient' | 'caregiver' | 'hcp' | 'org_member' | 'admin';
+export type UserType =
+  | 'patient' | 'caregiver' | 'healthcare_professional' | 'researcher' | 'student'
+  | 'civil_society' | 'policymaker' | 'industry' | 'other';
+/** What someone may do: the VOCHE Team is security and admin. */
+export type PlatformRole = 'user' | 'security' | 'admin';
 export type UserStatus = 'active' | 'suspended' | 'pending' | 'deleted';
 export type ProfileVisibility = 'public' | 'community_only' | 'private';
 
@@ -70,6 +74,12 @@ export interface User {
   id: string;
   email: string;
   user_type: UserType;
+  /** Asked to choose their type again (former organisation members) */
+  user_type_needs_review?: boolean;
+  audience?: Audience | null;
+  platform_role?: PlatformRole;
+  /** An approved member of an organisation */
+  is_org_member?: boolean;
   display_name: string;
   first_name: string;
   last_name: string;

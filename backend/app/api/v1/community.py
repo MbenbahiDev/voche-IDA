@@ -2,6 +2,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
@@ -31,7 +32,7 @@ router = APIRouter(prefix="/community", tags=["Community"])
 
 # Helper to check admin
 def _is_admin(user: dict) -> bool:
-    return user.get("user_type") == "admin"
+    return is_admin(user)
 
 
 _POST_NOT_FOUND = {
@@ -99,7 +100,7 @@ async def list_reports(
     current_user: dict = Depends(auth_middleware),
 ):
     """List all reports across communities. Admin only."""
-    if current_user.get("user_type") != "admin":
+    if not is_admin(current_user):
         raise HTTPException(status_code=403, detail="Admin access required")
     model = CommunityModel(conn)
     result = await model.list_reports(page=page, limit=limit, status=report_status)
@@ -117,7 +118,7 @@ async def resolve_report(
     current_user: dict = Depends(auth_middleware),
 ):
     """Resolve/review a report. Admin only."""
-    if current_user.get("user_type") != "admin":
+    if not is_admin(current_user):
         raise HTTPException(status_code=403, detail="Admin access required")
     model = CommunityModel(conn)
     try:
@@ -149,7 +150,7 @@ async def delete_report(
     current_user: dict = Depends(auth_middleware),
 ):
     """Delete a report. Admin only."""
-    if current_user.get("user_type") != "admin":
+    if not is_admin(current_user):
         raise HTTPException(status_code=403, detail="Admin access required")
     model = CommunityModel(conn)
     try:

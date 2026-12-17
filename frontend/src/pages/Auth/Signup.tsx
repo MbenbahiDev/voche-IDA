@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from '../../components/ui/select';
 import type { UserType } from '../../types/db';
+import { USER_TYPE_OPTIONS } from '../../utils/userTypes';
 import { GoogleSignInButton, isGoogleSignInEnabled } from '../../components/auth/GoogleSignInButton';
 import idaLogo from '../../assets/ida.webp';
 
@@ -188,10 +189,9 @@ export default function Register() {
                     <SelectValue placeholder="Select your role" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="patient">Patient / Participant</SelectItem>
-                    <SelectItem value="caregiver">Caregiver</SelectItem>
-                    <SelectItem value="hcp">Healthcare Professional</SelectItem>
-                    <SelectItem value="org_member">Organization Member</SelectItem>
+                    {USER_TYPE_OPTIONS.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>{label}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

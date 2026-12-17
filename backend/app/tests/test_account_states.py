@@ -322,7 +322,7 @@ async def test_make_admin_script_promotes_an_existing_account(client: AsyncClien
         assert await make_admin(conn, email) is True
         assert await make_admin(conn, "nobody@example.com") is False
 
-    assert await db_value("SELECT user_type FROM users WHERE id = $1", user_id) == "admin"
+    assert await db_value("SELECT platform_role FROM users WHERE id = $1", user_id) == "admin"
     token = (await login(client, email)).json()["access_token"]
     res = await client.get(f"{BASE}/community/admin/reports", headers=auth_headers(token))
     assert res.status_code == 200, res.text

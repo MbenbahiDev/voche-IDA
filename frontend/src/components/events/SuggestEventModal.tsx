@@ -59,7 +59,7 @@ export function SuggestEventModal({ children }: { children?: React.ReactNode }) 
     const { user } = useAuthContext();
     const { handleError } = useErrorHandler();
     const queryClient = useQueryClient();
-    const isAdmin = user?.user_type === 'admin';
+    const isAdmin = user?.platform_role === 'admin';
 
     const [formData, setFormData] = useState(EMPTY);
     const set = (field: keyof typeof EMPTY) => (value: string) => setFormData(prev => ({ ...prev, [field]: value }));

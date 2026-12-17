@@ -87,7 +87,7 @@ async def make_user(client: AsyncClient, email: str, user_type: str = "patient",
     })
     async with PostgresDB.get_pool().acquire() as conn:
         if user_type == "admin":
-            await conn.execute("UPDATE users SET user_type = 'admin' WHERE email = $1", email)
+            await conn.execute("UPDATE users SET platform_role = 'admin' WHERE email = $1", email)
         if verified:
             await conn.execute("UPDATE users SET is_verified = TRUE WHERE email = $1", email)
         user_id = await conn.fetchval("SELECT id FROM users WHERE email = $1", email)
@@ -129,7 +129,7 @@ async def people(client: AsyncClient, setup_test_db):
     return {
         "patient": await make_user(client, "patient@example.com"),
         "other": await make_user(client, "other@example.com"),
-        "doctor": await make_user(client, "doctor@example.com", "hcp"),
+        "doctor": await make_user(client, "doctor@example.com", "healthcare_professional"),
         "admin": await make_user(client, "admin@example.com", "admin"),
     }
 
@@ -364,7 +364,7 @@ async def test_new_licence_alerts_admins(client, people):
     assert res.status_code == 201
     alerts = await notifications_for(people["admin"], "verification_update")
     assert [a["title"] for a in alerts] == ["New licence to review"]
-    assert alerts[0]["link"] == "/admin?tab=licences"
+    assert alerts[0]["link"] == "/admin?tab=verifications"
     assert "Test Doctor" in alerts[0]["message"]
 
 

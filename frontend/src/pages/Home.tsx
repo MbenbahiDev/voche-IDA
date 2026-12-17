@@ -28,6 +28,8 @@ import { useNotificationFeed } from '../hooks/useNotifications';
 import { useSavedTrials } from '../hooks/useSavedTrials';
 import { isEventPassed } from './Events/Events';
 import type { ClinicalTrial, Event } from '../types/db';
+import { userTypeLabel } from '../utils/userTypes';
+import { dashboardPathFor } from '../utils/dashboard';
 
 function todayLocal(): string {
   const now = new Date();
@@ -211,7 +213,7 @@ export default function Dashboard() {
       <PageHeader
         title={`Hi, ${displayName}!`}
         description="Your gateway to inclusive clinical research and community support. Ready to contribute today?"
-        badgeText={`Active ${user.user_type || 'member'}`}
+        badgeText={`Active ${userTypeLabel(user.user_type).toLowerCase()}`}
         variant="green"
         action={
           <div className="hidden md:block">
@@ -245,7 +247,7 @@ export default function Dashboard() {
               <div className="flex flex-col lg:flex-row items-center gap-4">
                 <h3 className="text-2xl font-black tracking-tight">{user.display_name}</h3>
                 <Badge className="px-4 py-1.5 text-[10px] font-black bg-primary-color text-primary-foreground border-none rounded-full uppercase tracking-[0.15em] shadow-lg shadow-primary-color/20">
-                  {user.user_type || 'Member'}
+                  {userTypeLabel(user.user_type)}
                 </Badge>
               </div>
               <p className="text-sm font-medium text-muted-foreground/90 line-clamp-2 max-w-xl">
@@ -279,7 +281,7 @@ export default function Dashboard() {
                 variant="default"
                 size="lg"
                 className="gap-3 rounded-2xl bg-primary-color text-primary-foreground shadow-2xl shadow-primary-color/30 font-black h-14 px-8 transition-all active:scale-95 cursor-pointer hover:shadow-primary-color/50"
-                onClick={() => navigate(user.user_type === 'hcp' ? '/hcpdashboard' : '/patientdashboard')}
+                onClick={() => navigate(dashboardPathFor(user.user_type))}
               >
                 <Edit size={18} className="text-white" />
                 Profile Settings
