@@ -5,6 +5,7 @@ import { Badge } from "./ui/badge";
 import {
   Home,
   FlaskConical,
+  Handshake,
   Users,
   BookOpen,
   Calendar,
@@ -42,6 +43,7 @@ import { dashboardPathFor } from '../utils/dashboard';
 const navItems = [
   { path: "/", label: "Home", icon: Home },
   { path: "/trials", label: "Trials", icon: FlaskConical },
+  { path: "/requests", label: "Requests", icon: Handshake },
   { path: "/community", label: "Community", icon: Users },
   { path: "/resources", label: "Resources", icon: BookOpen },
   { path: "/events", label: "Events", icon: Calendar },
