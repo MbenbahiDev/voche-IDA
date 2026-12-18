@@ -174,6 +174,10 @@ async def submit_resource(
         raise
     if resource["approval_status"] == "pending":
         await tell_admins_resource_submitted(conn, resource)
+    else:  # an admin's own resource goes live without a review
+        await AuditService(conn).log_if_team(
+            current_user, "resource.published", "resource", resource["resource_id"], {"title": resource["title"]},
+        )
     return resource
 
 

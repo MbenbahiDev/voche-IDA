@@ -147,7 +147,9 @@ const CONTENT_FILTERS: { value: ReportTargetType; label: string }[] = [
   { value: 'trial', label: 'Trials' },
   { value: 'event', label: 'Events' },
   { value: 'resource', label: 'Resources' },
-  { value: 'user', label: 'Profiles' },
+  { value: 'request', label: 'Requests' },
+  { value: 'message', label: 'Messages' },
+  { value: 'user', label: 'People' },
   { value: 'organisation', label: 'Organisations' },
 ];
 

@@ -91,14 +91,14 @@ export function ReportModal({ target, onClose, onReported }: ReportModalProps) {
             Report this {thing}
           </DialogTitle>
           <DialogDescription className={!isDark ? 'text-zinc-500' : 'text-zinc-400'}>
-            Moderators will review it. Nobody else will know you reported it.
+            The VOCHE Team will review it. Nobody else will know you reported {target?.type === 'user' ? 'them' : 'it'}.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           <div className="space-y-2">
             <Label htmlFor="report-reason" className={!isDark ? 'text-zinc-700' : 'text-zinc-300'}>
-              Why are you reporting it?
+              Why are you reporting {target?.type === 'user' ? 'them' : 'it'}?
             </Label>
             <Select value={reason} onValueChange={(value) => setReason(value as ReportReason)}>
               <SelectTrigger id="report-reason" className={`w-full border ${

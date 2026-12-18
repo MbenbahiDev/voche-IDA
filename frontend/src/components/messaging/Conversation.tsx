@@ -236,6 +236,7 @@ export function Conversation({ chatId, myId, onBack }: ConversationProps) {
             <Ban /> Block
           </Button>
         )}
+        {other && <ReportButton type="user" id={other.id} iconOnly />}
         {group && data.my_role !== 'owner' && (
           <Button size="sm" variant="ghost" className="cursor-pointer text-muted-foreground" onClick={() => setConfirm('leave')}>
             <LogOut /> Leave
@@ -267,12 +268,15 @@ export function Conversation({ chatId, myId, onBack }: ConversationProps) {
               <span className="font-medium">{member.person.display_name}</span>
               <TrustBadge label={member.person.trust_label} />
               {member.role === 'owner' && <span className="text-xs text-muted-foreground">Runs this chat</span>}
-              {data.my_role === 'owner' && member.role !== 'owner' && (
-                <Button size="sm" variant="ghost" className="ml-auto cursor-pointer text-muted-foreground"
-                        disabled={leave.isPending} onClick={() => leave.mutate(member.person.id)}>
-                  <UserMinus /> Take out
-                </Button>
-              )}
+              <span className="ml-auto flex items-center gap-1">
+                {data.my_role === 'owner' && member.role !== 'owner' && (
+                  <Button size="sm" variant="ghost" className="cursor-pointer text-muted-foreground"
+                          disabled={leave.isPending} onClick={() => leave.mutate(member.person.id)}>
+                    <UserMinus /> Take out
+                  </Button>
+                )}
+                {member.person.id !== myId && <ReportButton type="user" id={member.person.id} iconOnly />}
+              </span>
             </li>
           ))}
         </ul>

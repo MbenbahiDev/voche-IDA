@@ -10,6 +10,7 @@ import asyncio
 import sys
 
 from app.db.postgres import PostgresDB
+from app.services.audit_service import AuditService
 
 
 async def make_admin(conn, email: str) -> bool:
@@ -19,6 +20,11 @@ async def make_admin(conn, email: str) -> bool:
         WHERE email = $1 AND status <> 'deleted'
         RETURNING id
     """, email)
+    if user_id:
+        # No actor: it was done on the server, not by someone signed in
+        await AuditService(conn).log_action(
+            user_id=None, action="account.made_admin", target_type="user", target_id=str(user_id),
+        )
     return user_id is not None
 
 

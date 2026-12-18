@@ -81,6 +81,21 @@ class AuditService:
             limit=limit,
         )
 
+    async def log_if_team(
+        self,
+        user: Dict[str, Any],
+        action: str,
+        target_type: Optional[str] = None,
+        target_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """For routes that members and the VOCHE Team share: record it only when the team does it."""
+        if is_security(user):
+            await self.log_action(
+                user_id=str(user["id"]), action=action, target_type=target_type,
+                target_id=str(target_id) if target_id else None, metadata=metadata,
+            )
+
     async def log_team_file_access(
         self,
         user: Dict[str, Any],

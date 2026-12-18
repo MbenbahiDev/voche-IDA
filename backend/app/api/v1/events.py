@@ -14,6 +14,7 @@ from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.admin_middleware import team_required
+from app.services.audit_service import AuditService
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
 from app.models.event_model import EventModel, can_view_event
 from app.schemas.events import (
@@ -84,6 +85,10 @@ async def suggest_event(
     )
     if event["approval_status"] == "pending":
         await tell_admins_event_suggested(conn, event)
+    else:  # an admin's own event goes live without a review
+        await AuditService(conn).log_if_team(
+            current_user, "event.published", "event", event["event_id"], {"title": event["title"]},
+        )
     return event
 
 

@@ -50,7 +50,7 @@ export const REPORT_TARGET_NAMES: Record<ReportTargetType, string> = {
   post: 'post',
   comment: 'reply',
   resource: 'resource',
-  user: 'profile',
+  user: 'person',
   organisation: 'organisation',
   trial: 'trial',
   treatment: 'treatment',

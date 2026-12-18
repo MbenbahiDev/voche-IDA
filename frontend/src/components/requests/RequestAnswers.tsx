@@ -7,6 +7,7 @@ import { Card } from '../ui/card';
 import { Skeleton } from '../ui/skeleton';
 import { TrustBadge } from '../blocks/TrustBadge';
 import { AnswerStatusBadge } from './RequestBadges';
+import { ReportButton } from '../blocks/ReportButton';
 import { MessageButton } from '../messaging/MessageButton';
 import { MESSAGING_KEY } from '../../hooks/useMessaging';
 import { messagingService } from '../../services/messagingService';
@@ -160,8 +161,13 @@ export function RequestAnswers({ request, mode }: RequestAnswersProps) {
                   </div>
                 )}
 
-                {mode === 'author' && answer.responder?.id && answer.status !== 'withdrawn' && (
-                  <MessageButton userId={answer.responder.id} requestId={request.id} variant="ghost" />
+                {mode === 'author' && answer.responder?.id && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {answer.status !== 'withdrawn' && (
+                      <MessageButton userId={answer.responder.id} requestId={request.id} variant="ghost" />
+                    )}
+                    <ReportButton type="user" id={answer.responder.id} iconOnly />
+                  </div>
                 )}
 
                 {listed && mode === 'author' && answer.status !== 'declined' && answer.status !== 'withdrawn' && (
