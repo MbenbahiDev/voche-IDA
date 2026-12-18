@@ -9,6 +9,10 @@ A text's score is the sum of the weights of the rules it matches, capped at 1:
     FLAG_THRESHOLD <= score < HOLD_THRESHOLD published, and a report goes to the moderation queue
     score >= HOLD_THRESHOLD                  held as "pending" until a moderator approves it
 
+Possible medical advice and side effects (FLAG_ONLY) are never held or hidden, whatever else the
+text contains: they only send it to the queue, tagged for the pharmacovigilance or legal escalation
+in ESCALATION. Their phrases are a starter list until the medical and legal team send their own.
+
 The medical team can add, remove or re-weight rules in this file; no other code needs to change.
 Tips:
   - \b marks a word boundary, so r"\bcure\b" does not match "secure".
@@ -23,7 +27,20 @@ HOLD_THRESHOLD = 0.7
 
 # Self-harm language is never enough on its own to hold a post: the person may need support,
 # not silence. It is sent to the top of the queue instead (see SELF_HARM below).
-CATEGORY_MAX_WEIGHT = {"self_harm": FLAG_THRESHOLD}
+CATEGORY_MAX_WEIGHT = {
+    "self_harm": FLAG_THRESHOLD,
+    "side_effect": FLAG_THRESHOLD,
+    "medical_advice": FLAG_THRESHOLD,
+}
+
+# Flagged for the VOCHE Team, never held or hidden: they don't count towards HOLD_THRESHOLD
+FLAG_ONLY = {"side_effect", "medical_advice"}
+
+# The escalation tag a flag in these categories gets in the queue
+ESCALATION = {
+    "side_effect": "pharmacovigilance",   # a possible side effect or adverse event
+    "medical_advice": "legal",            # possible medical advice to other members
+}
 
 
 @dataclass(frozen=True)
@@ -34,6 +51,35 @@ class Rule:
 
 
 # Categories use the report reasons stored in content_reports.reason.
+
+# Someone describing what a medicine or product did to them (starter list)
+SIDE_EFFECT = [
+    Rule(r"\b(i|i'?ve|i\s+had|i\s+have|i\s+get|i\s+got|my)\b[^.!?\n]{0,40}\bside[\s-]?effects?\b", 0.3,
+         "describes their own side effects"),
+    Rule(r"\badverse\s+(event|reaction|effect)s?\b", 0.3, "adverse reaction"),
+    Rule(r"\ballergic\s+reaction\b", 0.3, "allergic reaction"),
+    Rule(r"\b(after|since)\s+(taking|starting|using|my\s+(first|second|third|last)\s+(dose|injection|shot|jab))\b"
+         r"[^.!?\n]{0,80}\b(rash|dizz(y|iness)|nause(a|ous)|vomit(ing|ed)?|headaches?|swelling|swollen|fainted|"
+         r"seizures?|bleeding|palpitations|hives|fever|blurred\s+vision)\b", 0.3, "symptoms after a medicine"),
+    Rule(r"\b(gave|gives|giving)\s+me\s+(a\s+|an\s+)?(rash|headaches?|nausea|hives|palpitations|seizures?|"
+         r"migraines?)\b", 0.3, "symptoms caused by a medicine"),
+]
+
+# Someone telling other members what to take or change (starter list)
+MEDICAL_ADVICE = [
+    Rule(r"\byou\s+(should|must|need\s+to|have\s+to)\s+(take|start|stop|increase|double|reduce|skip|halve)\s+"
+         r"(your\s+|the\s+)?(dose|dosage|medication|medicine|meds|pills?|tablets?|insulin|treatment|"
+         r"antibiotics?|arvs?|antiretrovirals?)\b", 0.3, "telling someone to change their medication"),
+    Rule(r"\b(double|increase|halve|reduce|lower)\s+(your|the)\s+(dose|dosage)\b", 0.3,
+         "telling someone to change a dose"),
+    Rule(r"\b(take|try)\s+\d+(\.\d+)?\s*(mg|milligrams?|mcg|ml|tablets?|pills?)\b", 0.3, "suggesting a dose"),
+    Rule(r"\bi\s+(recommend|suggest|advise)\s+(that\s+)?you\s+(take|try|use|stop)\b", 0.3,
+         "recommending a treatment"),
+    Rule(r"\byou\s+(don'?t|do\s+not)\s+need\s+(a|to\s+see\s+a)\s+(doctor|nurse|clinic)\b", 0.3,
+         "telling someone they don't need a doctor"),
+    Rule(r"\byou\s+can\s+(safely\s+)?(stop|skip|come\s+off)\s+(your\s+)?(medication|medicine|meds|treatment|"
+         r"insulin|arvs?)\b", 0.3, "telling someone they can stop treatment"),
+]
 
 MISINFORMATION = [
     Rule(r"\bvaccines?\s+(cause|causes|caused)\s+autism\b", 0.7, "vaccines cause autism"),
@@ -80,6 +126,8 @@ SPAM = [
 ]
 
 RULES = {
+    "side_effect": SIDE_EFFECT,
+    "medical_advice": MEDICAL_ADVICE,
     "misinformation": MISINFORMATION,
     "harassment": HARASSMENT,
     "inappropriate_content": INAPPROPRIATE_CONTENT,

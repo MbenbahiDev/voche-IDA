@@ -213,23 +213,23 @@ async def decide_event(conn, event_id: str, admin: Dict[str, Any], decision: str
 
 
 async def tell_admins_resource_submitted(conn, resource: Dict[str, Any]) -> None:
-    """Let admins know a resource is waiting for review."""
+    """Let the VOCHE Team know a resource is waiting for review."""
     name = await UserModel(conn).get_display_name(resource["submitted_by"], "A member")
     await tell_admins(conn, NotificationType.RESOURCE_UPDATE, {
         "title": "New resource to review",
         "message": f"{name} shared \"{resource['title']}\". It is waiting for approval.",
-        "link": "/admin?tab=approvals",
-    })
+        "link": "/admin?tab=moderation",
+    }, include_security=True)
 
 
 async def tell_admins_event_suggested(conn, event: Dict[str, Any]) -> None:
-    """Let admins know an event suggestion is waiting for review."""
+    """Let the VOCHE Team know an event suggestion is waiting for review."""
     name = await UserModel(conn).get_display_name(event["created_by"], "A member")
     await tell_admins(conn, NotificationType.EVENT_UPDATE, {
         "title": "New event to review",
         "message": f"{name} suggested \"{event['title']}\". It is waiting for approval.",
-        "link": "/admin?tab=approvals",
-    })
+        "link": "/admin?tab=moderation",
+    }, include_security=True)
 
 
 async def tell_admins(conn, notif_type: NotificationType, message: Dict[str, Any], include_security: bool = False) -> None:

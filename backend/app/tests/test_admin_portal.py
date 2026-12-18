@@ -50,14 +50,16 @@ async def test_overview_counts_what_waits_for_review(client, people):
     await upload_licence(client, people["doctor"])
     community_id = await make_community()
     post_id = await make_post(client, community_id, people["patient"])
-    await client.post(f"{BASE}/community/{community_id}/report", json={
+    await client.post(f"{BASE}/moderation/reports", json={
         "target_type": "post", "target_id": post_id, "reason": "spam",
     }, headers=people["other"]["headers"])
 
     res = await client.get(f"{BASE}/system/admin/overview", headers=admin["headers"])
     body = res.json()
     assert body["queues"] == {
-        "open_reports": 1, "critical_reports": 0, "pending_licences": 1, "pending_verifications": 1,
+        "open_reports": 1, "critical_reports": 0, "open_flags": 0, "critical_flags": 0,
+        "open_member_reports": 1, "critical_member_reports": 0,
+        "escalations_waiting": 0, "pending_licences": 1, "pending_verifications": 1,
         "pending_resources": 0, "pending_events": 0, "pending_requests": 0,
     }
     assert body["users"]["total"] == 4
@@ -79,7 +81,7 @@ async def test_audit_log_lists_decisions_with_the_admin_and_filters_by_category(
 
     community_id = await make_community()
     post_id = await make_post(client, community_id, people["patient"])
-    report = await client.post(f"{BASE}/community/{community_id}/report", json={
+    report = await client.post(f"{BASE}/moderation/reports", json={
         "target_type": "post", "target_id": post_id, "reason": "spam",
     }, headers=people["other"]["headers"])
     await client.post(f"{BASE}/moderation/reports/{report.json()['report_id']}/decide",
@@ -120,7 +122,7 @@ async def test_a_self_harm_report_alerts_admins_once(client, people):
     post_id = await make_post(client, community_id, people["patient"])
 
     for reporter in (people["other"], people["doctor"]):
-        res = await client.post(f"{BASE}/community/{community_id}/report", json={
+        res = await client.post(f"{BASE}/moderation/reports", json={
             "target_type": "post", "target_id": post_id, "reason": "self_harm",
         }, headers=reporter["headers"])
         assert res.status_code in (200, 201), res.text
@@ -141,7 +143,7 @@ async def test_a_post_the_filter_flags_for_self_harm_alerts_admins(client, peopl
 async def test_ordinary_reports_do_not_alert_admins(client, people):
     community_id = await make_community()
     post_id = await make_post(client, community_id, people["patient"])
-    await client.post(f"{BASE}/community/{community_id}/report", json={
+    await client.post(f"{BASE}/moderation/reports", json={
         "target_type": "post", "target_id": post_id, "reason": "spam",
     }, headers=people["other"]["headers"])
     assert await notifications_for(people["admin"], "moderation_action") == []

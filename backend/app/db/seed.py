@@ -988,4 +988,34 @@ async def seed_db(conn):
             """, user_ids["caregiver"], user_ids["hcp"])
         logger.info("✅ Connections and a sample chat seeded.")
 
+    # ------------------------------------------------------------------
+    # 15. SEED FLAGS AND REPORTS (the VOCHE Team / Security portal)
+    # ------------------------------------------------------------------
+    # A post the automatic checks flag as a possible side effect, still to be passed on, and a
+    # member's report already passed on to legal, so every part of the portal has an example.
+    wellness_id = await conn.fetchval("SELECT community_id FROM communities WHERE name = 'General Wellness'")
+    if wellness_id and all(user_ids.get(k) for k in ("admin", "hcp", "patient", "caregiver")):
+        from app.models.community_model import CommunityModel
+        from app.services.moderation_service import ModerationService
+
+        community = CommunityModel(conn)
+        await community.create_post(str(user_ids["patient"]), {
+            "community_id": str(wellness_id), "title": "First weeks on a new treatment",
+            "content": "Since starting the new tablets I got a rash on my arms. Did this happen to anyone else?",
+        })
+        tips = await community.create_post(str(user_ids["caregiver"]), {
+            "community_id": str(wellness_id), "title": "What helped us at home",
+            "content": "We stopped the evening tablets for a week and my father slept much better.",
+        })
+        moderation = ModerationService(conn)
+        report = await moderation.report(
+            reporter_id=str(user_ids["hcp"]), target_type="post", target_id=str(tips["post_id"]),
+            reason="medical_advice", description="Readers could take this as advice to stop a treatment.",
+        )
+        await moderation.mark_escalation_sent(
+            str(report["report_id"]), {"id": user_ids["admin"], "platform_role": "admin"},
+            "Sample entry: sent to the legal contact, ref LEGAL-001",
+        )
+        logger.info("✅ Sample flags and reports seeded.")
+
     logger.info("🌱 Database seeding complete.")

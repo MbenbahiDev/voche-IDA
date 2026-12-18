@@ -419,6 +419,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type, target_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_user_created ON audit_logs(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_content_reports_escalation
+    ON content_reports(escalation, created_at DESC) WHERE escalation IS NOT NULL;
 
 COMMENT ON INDEX idx_audit_logs_action IS 'Filter audit logs by action type (e.g., hcp_verified, user_suspended)';
 COMMENT ON INDEX idx_audit_logs_created_at IS 'Time-series queries on audit trail';

@@ -96,6 +96,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # The site reads the file name of downloads such as the audit log export
+    expose_headers=["Content-Disposition"],
 )
 
 app.include_router(auth_router, prefix="/api/v1")

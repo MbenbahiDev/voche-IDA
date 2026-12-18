@@ -7,6 +7,7 @@ from app.api.middleware.auth_middleware import auth_middleware
 from app.api.middleware.org_admin_middleware import require_org_admin, require_working_group_admin
 
 from app.models.organization_model import OrganizationModel
+from app.services.audit_service import AuditService
 from app.schemas.organization import (
     OrganizationListResponse,
     OrganizationDetailResponse,
@@ -117,6 +118,10 @@ async def decide_org_join(
     
     try:
         result = await model.decide_organization_join(str(org_id), str(user_id), request.action)
+        await AuditService(conn).log_if_team(
+            current_user, "organisation.member_decided", "organisation", org_id,
+            {"decision": str(getattr(request.action, "value", request.action)), "member_id": str(user_id)},
+        )
         
         # TRIGGER NOTIFICATION: ORG_REQUEST_UPDATE
         try:
@@ -211,6 +216,10 @@ async def decide_group_join(
     
     try:
         result = await model.decide_working_group_join(str(group_id), str(user_id), request.action)
+        await AuditService(conn).log_if_team(
+            current_user, "organisation.group_member_decided", "working_group", group_id,
+            {"decision": str(getattr(request.action, "value", request.action)), "member_id": str(user_id)},
+        )
         
         # TRIGGER NOTIFICATION: ORG_REQUEST_UPDATE (reusing type for groups)
         try:

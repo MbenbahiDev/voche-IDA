@@ -75,11 +75,12 @@ async def test_admin_access_comes_from_the_platform_role_not_the_type(client, se
     assert (profile["user_type"], profile["platform_role"]) == ("researcher", "admin")
 
 
-async def test_security_is_not_admin_yet(client, setup_test_db):
+async def test_security_uses_the_portal_but_is_not_admin(client, setup_test_db):
     await sign_up(client, "security@example.com", "other")
     await sql("UPDATE users SET platform_role = 'security' WHERE email = $1", "security@example.com")
     headers = await headers_for(client, "security@example.com")
-    assert (await client.get(f"{BASE}/moderation/queue", headers=headers)).status_code == 403
+    assert (await client.get(f"{BASE}/moderation/queue", headers=headers)).status_code == 200
+    assert (await client.get(f"{BASE}/system/audit-logs/export", headers=headers)).status_code == 403
 
 
 async def test_an_unknown_platform_role_is_refused_by_the_database(setup_test_db):

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* dark: follows the site's own theme switch (the .dark class), not the computer's setting */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer components {
   .btn-hero {
     background-color: white;

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
-from app.api.middleware.admin_middleware import admin_required
+from app.api.middleware.admin_middleware import team_required
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
 from app.models.resource_model import ResourceModel, can_view_resource
 from app.schemas.files import PrivateFileLink
@@ -27,6 +27,7 @@ from app.schemas.resources import (
     ResourceRatingResponse
 )
 from app.services.storage_service import private_link
+from app.services.audit_service import AuditService
 from app.services.approval_service import (
     ApprovalError,
     decide_resource,
@@ -38,6 +39,14 @@ from app.services.approval_service import (
 )
 
 router = APIRouter(prefix="/resources", tags=["Resources"])
+
+
+async def _log_review_access(conn, user: Optional[dict], info: Dict[str, Any], resource_id: UUID) -> None:
+    """Opening the file of a resource still waiting for review is recorded for the VOCHE Team."""
+    if info["approval_status"] != "approved":
+        await AuditService(conn).log_team_file_access(
+            user, "resource_file", "resource", str(resource_id), owner_id=info["submitted_by"],
+        )
 
 _NOT_FOUND = {
     "success": False,
@@ -165,6 +174,10 @@ async def submit_resource(
         raise
     if resource["approval_status"] == "pending":
         await tell_admins_resource_submitted(conn, resource)
+    else:  # an admin's own resource goes live without a review
+        await AuditService(conn).log_if_team(
+            current_user, "resource.published", "resource", resource["resource_id"], {"title": resource["title"]},
+        )
     return resource
 
 
@@ -184,7 +197,7 @@ async def pending_resources(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     conn=Depends(get_connection),
-    admin: dict = Depends(admin_required),
+    admin: dict = Depends(team_required),
 ):
     """Resources waiting for approval, oldest first. Admin only."""
     return await ResourceModel(conn).list_pending(page=page, limit=limit)
@@ -226,6 +239,8 @@ async def download_resource(
     link = await _file_link(info, resource_id, download=True) if info["file_key"] else None
     if info["approval_status"] == "approved":
         await model.count_download(str(resource_id))
+    elif link and current_user:
+        await _log_review_access(conn, current_user, info, resource_id)
 
     if link:
         return {
@@ -253,7 +268,10 @@ async def get_resource_file(
     if info["requires_auth"] and not current_user:
         raise HTTPException(status_code=401, detail="Authentication required to download this resource")
 
-    return await _file_link(info, resource_id, download=False)
+    link = await _file_link(info, resource_id, download=False)
+    if current_user:
+        await _log_review_access(conn, current_user, info, resource_id)
+    return link
 
 
 @router.patch("/{resource_id}/approval", response_model=ApprovalDecisionResponse)
@@ -261,7 +279,7 @@ async def decide_on_resource(
     resource_id: UUID,
     request: ApprovalDecisionRequest,
     conn=Depends(get_connection),
-    admin: dict = Depends(admin_required),
+    admin: dict = Depends(team_required),
 ):
     """Approve or reject a pending resource. The submitter gets a notification and an email. Admin only."""
     try:

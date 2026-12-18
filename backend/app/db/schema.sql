@@ -653,6 +653,12 @@ CREATE TABLE content_reports (
     moderator_id UUID REFERENCES users(id),
     resolution_notes TEXT,
     action_taken VARCHAR(100),                     -- approved, removed, warned, banned
+
+    -- Escalation (migration 015): possible side effects go to pharmacovigilance, possible medical advice to legal
+    escalation VARCHAR(20),                        -- pharmacovigilance, legal, or NULL
+    escalation_sent_at TIMESTAMPTZ,                -- when the VOCHE Team passed it on
+    escalation_sent_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    escalation_note TEXT,                          -- to whom, or a reference number
     
     -- Timestamps
     created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -667,7 +673,8 @@ CREATE TABLE content_reports (
     CONSTRAINT check_report_reason CHECK (reason IN ('misinformation', 'harassment', 'spam', 'medical_advice', 'other', 'self_harm', 'inappropriate_content', 'side_effect')),
     CONSTRAINT check_report_status CHECK (status IN ('pending', 'reviewed', 'resolved', 'under_review', 'actioned', 'dismissed')),
     CONSTRAINT check_report_source CHECK (source IN ('user', 'auto_filter')),
-    CONSTRAINT check_report_priority CHECK (priority IN ('normal', 'high', 'critical'))
+    CONSTRAINT check_report_priority CHECK (priority IN ('normal', 'high', 'critical')),
+    CONSTRAINT check_report_escalation CHECK (escalation IS NULL OR escalation IN ('pharmacovigilance', 'legal'))
 );
 
 COMMENT ON TABLE content_reports IS 'User reports of inappropriate content for moderator review';
@@ -1388,6 +1395,28 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 COMMENT ON TABLE audit_logs IS 'Immutable audit trail for security-sensitive admin and system actions';
 COMMENT ON COLUMN audit_logs.metadata IS 'JSONB for contextual data: old values, new values, decision reason';
+
+-- Append-only (migration 015): entries can't be changed or deleted. The one change allowed is the
+-- database's own when an account is deleted: user_id becomes NULL and the entry stays.
+CREATE OR REPLACE FUNCTION protect_audit_logs() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'UPDATE'
+       AND OLD.user_id IS NOT NULL AND NEW.user_id IS NULL
+       AND (NEW.log_id, NEW.action, NEW.target_type, NEW.target_id, NEW.metadata, NEW.ip_address, NEW.created_at)
+           IS NOT DISTINCT FROM
+           (OLD.log_id, OLD.action, OLD.target_type, OLD.target_id, OLD.metadata, OLD.ip_address, OLD.created_at)
+    THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Audit log entries can''t be changed or deleted'
+        USING ERRCODE = 'insufficient_privilege';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS audit_logs_append_only ON audit_logs;
+CREATE TRIGGER audit_logs_append_only
+    BEFORE UPDATE OR DELETE ON audit_logs
+    FOR EACH ROW EXECUTE FUNCTION protect_audit_logs();
 
 
 -- ============================================================================

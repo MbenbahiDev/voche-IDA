@@ -463,8 +463,8 @@ async def test_new_resource_and_event_alert_admins(client, people):
     resource_alerts = await notifications_for(admin, "resource_update")
     event_alerts = await notifications_for(admin, "event_update")
     assert resource_alerts[0]["title"] == "New resource to review"
-    assert resource_alerts[0]["link"] == "/admin?tab=approvals"
-    assert event_alerts[0]["link"] == "/admin?tab=approvals"
+    assert resource_alerts[0]["link"] == "/admin?tab=moderation"
+    assert event_alerts[0]["link"] == "/admin?tab=moderation"
     assert event_alerts[0]["title"] == "New event to review"
     assert "Test Patient" in event_alerts[0]["message"]
 

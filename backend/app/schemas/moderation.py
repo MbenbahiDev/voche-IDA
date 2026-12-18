@@ -58,6 +58,7 @@ class ModerationActionType(str, Enum):
 class QueueStatus(str, Enum):
     open = "open"           # pending and under review
     closed = "closed"       # actioned and dismissed (and the old reviewed/resolved)
+    all = "all"             # open and closed: escalations are passed on whatever the decision
     pending = "pending"
     under_review = "under_review"
     actioned = "actioned"
@@ -68,6 +69,47 @@ class ReportPriority(str, Enum):
     normal = "normal"
     high = "high"
     critical = "critical"
+
+
+class ReportSource(str, Enum):
+    user = "user"                 # a member reported it
+    auto_filter = "auto_filter"   # the automatic checks flagged it
+
+
+class Escalation(str, Enum):
+    pharmacovigilance = "pharmacovigilance"   # a possible side effect or adverse event
+    legal = "legal"                           # possible medical advice
+
+
+class EscalationFilter(str, Enum):
+    pharmacovigilance = "pharmacovigilance"
+    legal = "legal"
+    any = "any"             # either tag
+    waiting = "waiting"     # tagged and not passed on yet
+
+
+class SetEscalationRequest(BaseModel):
+    """null removes the tag (not once the report was passed on)."""
+    escalation: Optional[Escalation] = None
+    note: Optional[str] = Field(None, max_length=1000)
+
+
+class EscalationSentRequest(BaseModel):
+    note: str = Field(..., min_length=2, max_length=1000, description="Who it was sent to, or a reference number")
+
+
+class EscalationOut(BaseModel):
+    report_id: UUID
+    escalation: Optional[str] = None
+    escalation_sent_at: Optional[datetime] = None
+    escalation_sent_by: Optional[UUID] = None
+    escalation_sent_by_name: Optional[str] = None
+    escalation_note: Optional[str] = None
+
+
+class EscalationResponse(BaseModel):
+    success: bool = True
+    data: EscalationOut
 
 
 class DecideRequest(BaseModel):
@@ -127,6 +169,13 @@ class QueueItem(BaseModel):
     resolved_at: Optional[datetime] = None
     action_taken: Optional[str] = None
     resolution_notes: Optional[str] = None
+
+    # Pharmacovigilance or legal, and when the VOCHE Team passed it on
+    escalation: Optional[str] = None
+    escalation_sent_at: Optional[datetime] = None
+    escalation_sent_by: Optional[UUID] = None
+    escalation_sent_by_name: Optional[str] = None
+    escalation_note: Optional[str] = None
 
     reporter_id: Optional[UUID] = None
     reporter_name: Optional[str] = None

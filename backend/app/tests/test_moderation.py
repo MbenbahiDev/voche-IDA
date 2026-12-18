@@ -73,8 +73,9 @@ async def make_reply(client, community_id, post_id, user, content="Thanks for sh
 
 
 async def report(client, community_id, user, target_id, target_type="post", reason="spam"):
+    """community_id is no longer needed: any content is reported through the shared endpoint."""
     return await client.post(
-        f"{BASE}/community/{community_id}/report",
+        f"{BASE}/moderation/reports",
         json={"target_type": target_type, "target_id": target_id, "reason": reason},
         headers=user["headers"],
     )
@@ -291,10 +292,8 @@ async def test_report_reasons_priority_and_target_checks(client, setup):
     assert res.status_code == 201
     assert res.json()["priority"] == "normal"
 
-    # Unknown content, or content from another community
+    # Unknown content
     assert (await report(client, community_id, setup["other"], str(uuid.uuid4()))).status_code == 404
-    other_community = await make_community()
-    assert (await report(client, other_community, setup["author"], post["post_id"])).status_code == 404
 
 
 async def test_three_reports_hide_a_post_from_everyone_but_its_author(client, setup):
@@ -545,15 +544,6 @@ async def test_admins_cant_be_warned_suspended_or_banned(client, setup):
     assert res.json()["detail"]["error"]["code"] == "ADMIN_ACCOUNT"
     # Their content can still be hidden
     assert (await decide(client, setup["admin"], report_id, action="hide_content")).status_code == 200
-
-
-async def test_old_admin_report_list_still_works_with_automatic_reports(client, setup):
-    await make_post(client, setup["community_id"], setup["author"], HARMFUL_TEXT)
-    res = await client.get(f"{BASE}/community/admin/reports", headers=setup["admin"]["headers"])
-    assert res.status_code == 200
-    reports = res.json()["reports"]
-    assert reports[0]["reporter_id"] is None
-    assert reports[0]["source"] == "auto_filter"
 
 
 async def test_verified_doctors_are_marked(client, setup):

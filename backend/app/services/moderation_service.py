@@ -2,6 +2,8 @@
 Content moderation: the automatic filter and moderator decisions.
 
 The filter scores text with the editable rules in app/core/moderation_rules.py.
+Possible side effects and medical advice are only flagged, never held: they reach the queue
+with a pharmacovigilance or legal escalation tag, and flag_text() lets any block use the filter.
 Moderator decisions change the content's status, can warn, suspend or ban its author,
 close every open report on that content, and are recorded in moderation_actions,
 the audit log and a notification to the author.
@@ -13,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.core import moderation_rules as rules
-from app.core.roles import is_admin
+from app.core.roles import is_admin, is_security
 from app.models.moderation_model import ModerationModel, OPEN_REPORT_STATUSES, REPORTABLE
 from app.schemas.notification import NotificationType
 from app.services.audit_service import AuditService
@@ -46,11 +48,13 @@ class FilterMatch:
 class FilterResult:
     score: float = 0.0
     matches: List[FilterMatch] = field(default_factory=list)
+    # The score without the flag-only categories (side effects, medical advice): only it can hold content
+    hold_score: float = 0.0
 
     @property
     def held(self) -> bool:
         """Kept out of public view until a moderator approves it."""
-        return self.score >= rules.HOLD_THRESHOLD
+        return self.hold_score >= rules.HOLD_THRESHOLD
 
     @property
     def needs_review(self) -> bool:
@@ -73,7 +77,18 @@ class FilterResult:
     def priority(self) -> str:
         if any(m.category == "self_harm" for m in self.matches):
             return "critical"
-        return "high" if self.held else "normal"
+        if self.held or any(m.category == "side_effect" for m in self.matches):
+            return "high"
+        return "normal"
+
+    @property
+    def escalation(self) -> Optional[str]:
+        """pharmacovigilance for a possible side effect (first), legal for possible medical advice."""
+        found = {m.category for m in self.matches}
+        for category in ("side_effect", "medical_advice"):
+            if category in found:
+                return rules.ESCALATION[category]
+        return None
 
     @property
     def reason(self) -> Optional[str]:
@@ -112,11 +127,43 @@ def score_content(*texts: Optional[str]) -> FilterResult:
     totals: Dict[str, float] = {}
     for m in matches:
         totals[m.category] = totals.get(m.category, 0) + m.weight
-    score = sum(
-        min(total, rules.CATEGORY_MAX_WEIGHT.get(category, 1.0))
+    capped = {
+        category: min(total, rules.CATEGORY_MAX_WEIGHT.get(category, 1.0))
         for category, total in totals.items()
+    }
+    score = sum(capped.values())
+    hold_score = sum(v for category, v in capped.items() if category not in rules.FLAG_ONLY)
+    return FilterResult(
+        score=round(min(score, 1.0), 2), matches=matches, hold_score=round(min(hold_score, 1.0), 2)
     )
-    return FilterResult(score=round(min(score, 1.0), 2), matches=matches)
+
+
+async def flag_for_review(conn, target_type: str, target_id: str, content: Optional[str], check: FilterResult) -> None:
+    """Send content the filter flagged to the VOCHE Team's queue (one open automatic report per item:
+    a later edit refreshes it), and alert the team when it can't wait."""
+    if not check.needs_review:
+        return
+    report = await ModerationModel(conn).save_auto_report(
+        target_type=target_type,
+        target_id=target_id,
+        content=content,
+        reason=check.category or "other",
+        description=check.reason,
+        priority=check.priority,
+        escalation=check.escalation,
+    )
+    if not report["was_critical"]:
+        await alert_admins_if_urgent(conn, report)
+    if not report["was_escalated"]:
+        await alert_team_if_escalated(conn, report)
+
+
+async def flag_text(conn, target_type: str, target_id: str, *texts: Optional[str]) -> FilterResult:
+    """Check any block's text (a Request, a story, a review...) and flag it for the VOCHE Team if needed.
+    Never hides or changes the content: the caller decides what to do with the result."""
+    check = score_content(*texts)
+    await flag_for_review(conn, target_type, str(target_id), "\n\n".join(t for t in texts if t), check)
+    return check
 
 
 # ======================================================================
@@ -133,6 +180,8 @@ VISIBLE = "approved"
 
 # Reports that can't wait their turn in the queue
 REPORT_PRIORITY = {"self_harm": "critical", "side_effect": "high"}
+
+ESCALATIONS = ("pharmacovigilance", "legal")
 
 
 class ModerationError(Exception):
@@ -157,9 +206,8 @@ class ModerationService:
         target_id: str,
         reason: str,
         description: Optional[str] = None,
-        community_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Send any content to the moderation queue. community_id: the post or comment must be in it."""
+        """Send any content to the moderation queue."""
         content_target = target_type in ("post", "comment")
         if not content_target and target_type not in REPORTABLE:
             raise ModerationError(
@@ -168,9 +216,7 @@ class ModerationService:
 
         target = await self.model.get_target(target_type, target_id)
         if content_target:
-            found = target and not target["is_deleted"] and (
-                not community_id or str(target["community_id"]) == str(community_id)
-            )
+            found = target and not target["is_deleted"]
         else:
             found = target and target["visible"]
         if not found:
@@ -198,12 +244,71 @@ class ModerationService:
                 reason=reason,
                 description=description,
                 priority=REPORT_PRIORITY.get(reason, "normal"),
+                escalation=rules.ESCALATION.get(reason),
             )
             # Reports from 3 different users hide a post or comment until a moderator reviews it
             await self.model.flag_if_reported_enough(target_type, target_id)
 
         await alert_admins_if_urgent(self.conn, report)
+        await alert_team_if_escalated(self.conn, report)
         return report
+
+    # ------------------------------------------------------------------
+    # Escalations: possible side effects and medical advice
+    # ------------------------------------------------------------------
+    async def set_escalation(
+        self, report_id: str, staff: Dict[str, Any], escalation: Optional[str], note: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Add, change or remove a report's escalation tag (not once it was passed on)."""
+        if escalation is not None and escalation not in ESCALATIONS:
+            raise ModerationError(400, "INVALID_ESCALATION", "Choose pharmacovigilance or legal")
+        async with self.conn.transaction():
+            report = await self.model.get_report_for_update(report_id)
+            if not report:
+                raise ModerationError(404, "NOT_FOUND", "Report not found")
+            if report["escalation_sent_at"]:
+                raise ModerationError(409, "ALREADY_SENT", "This report was already passed on")
+            if report["escalation"] == escalation:
+                return await self.model.get_escalation(report_id)
+            await self.model.set_escalation(report_id, escalation)
+            await AuditService(self.conn).log_action(
+                user_id=str(staff["id"]),
+                action="moderation.escalation_removed" if escalation is None else "moderation.escalation_set",
+                target_type=report["target_type"],
+                target_id=str(report["target_id"]),
+                metadata={
+                    "report_id": str(report["report_id"]),
+                    "escalation": {"before": report["escalation"], "after": escalation},
+                    "note": note,
+                },
+            )
+        updated = await self.model.get_escalation(report_id)
+        if escalation == "pharmacovigilance":
+            await alert_team_if_escalated(self.conn, {**report, "escalation": escalation, "was_escalated": False})
+        return updated
+
+    async def mark_escalation_sent(self, report_id: str, staff: Dict[str, Any], note: str) -> Dict[str, Any]:
+        """Record that the VOCHE Team passed a tagged report on: to whom, or a reference number."""
+        note = (note or "").strip()
+        if not note:
+            raise ModerationError(422, "NOTE_REQUIRED", "Say who it was sent to, or give a reference")
+        async with self.conn.transaction():
+            report = await self.model.get_report_for_update(report_id)
+            if not report:
+                raise ModerationError(404, "NOT_FOUND", "Report not found")
+            if not report["escalation"]:
+                raise ModerationError(400, "NOT_ESCALATED", "Tag the report for pharmacovigilance or legal first")
+            if report["escalation_sent_at"]:
+                raise ModerationError(409, "ALREADY_SENT", "This report was already passed on")
+            await self.model.mark_escalation_sent(report_id, str(staff["id"]), note)
+            await AuditService(self.conn).log_action(
+                user_id=str(staff["id"]),
+                action="moderation.escalation_sent",
+                target_type=report["target_type"],
+                target_id=str(report["target_id"]),
+                metadata={"report_id": str(report["report_id"]), "escalation": report["escalation"], "note": note},
+            )
+        return await self.model.get_escalation(report_id)
 
     async def queue(self, **filters) -> Dict[str, Any]:
         return await self.model.list_queue(**filters)
@@ -218,6 +323,8 @@ class ModerationService:
         remove_content: bool = False,
     ) -> Dict[str, Any]:
         moderator_id = str(moderator["id"])
+        if action == "ban_user" and not is_admin(moderator):
+            raise ModerationError(403, "ADMIN_ONLY", "Only admins can ban an account. Suspend it instead")
 
         async with self.conn.transaction():
             report = await self.model.get_report_for_update(report_id)
@@ -248,6 +355,8 @@ class ModerationService:
                     raise ModerationError(400, "OWN_ACCOUNT", "You can't take action against your own account")
                 if is_admin(author):
                     raise ModerationError(400, "ADMIN_ACCOUNT", "Admin accounts can't be warned, suspended or banned")
+                if is_security(author) and not is_admin(moderator):
+                    raise ModerationError(400, "TEAM_ACCOUNT", "Only admins can act on a VOCHE Team account")
 
             # 1. The content
             old_status = target["moderation_status"] if content_target else None
@@ -416,6 +525,31 @@ async def alert_admins_if_urgent(conn, report: Optional[Dict[str, Any]]) -> None
             "title": "Urgent report: possible self-harm",
             "message": "Reported content may mention self-harm. Please review it in the moderation queue.",
             "link": "/admin?tab=moderation",
-        })
+        }, include_security=True)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Could not alert admins about an urgent report: {e}")
+
+
+async def alert_team_if_escalated(conn, report: Optional[Dict[str, Any]]) -> None:
+    """A possible side effect may have to be passed on within a deadline: Security and admins are
+    told once per content while it has a pharmacovigilance report that wasn't passed on yet."""
+    if not report or report.get("escalation") != "pharmacovigilance" or report.get("was_escalated"):
+        return
+    try:
+        waiting = await conn.fetchval(
+            """
+            SELECT COUNT(*) FROM content_reports
+            WHERE target_type = $1 AND target_id = $2
+              AND escalation = 'pharmacovigilance' AND escalation_sent_at IS NULL
+            """,
+            report["target_type"], report["target_id"],
+        )
+        if waiting and waiting > 1:
+            return  # the team was already told about this content
+        await NotificationService(conn).notify_admins(NotificationType.MODERATION_ACTION, {
+            "title": "Possible side effect to pass on",
+            "message": "Content may describe a side effect. Please review it and pass it on for pharmacovigilance.",
+            "link": "/admin?tab=reports&view=escalations",
+        }, include_security=True)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Could not alert the team about a pharmacovigilance report: {e}")

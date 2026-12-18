@@ -8,6 +8,7 @@ from app.core.roles import is_admin, is_health_worker
 from app.api.dependencies.connections import get_connection
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
 from app.models.survey_model import SurveyModel
+from app.services.audit_service import AuditService
 from app.schemas.surveys import (
     SurveyListResponse,
     SurveyDetailResponse,
@@ -132,6 +133,7 @@ async def create_survey(
         survey_id = await SurveyModel(conn).create_survey(payload.model_dump(mode="json"))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    await AuditService(conn).log_if_team(manager, "survey.created", "survey", survey_id, {"title": payload.title})
     return {"survey_id": survey_id}
 
 
@@ -149,6 +151,9 @@ async def change_survey_status(
         raise HTTPException(status_code=409, detail=str(e))
     if previous is None:
         raise HTTPException(status_code=404, detail="Survey not found")
+    await AuditService(conn).log_if_team(
+        manager, "survey.status_changed", "survey", survey_id, {"from": previous, "to": payload.status.value},
+    )
     return {"survey_id": survey_id, "previous_status": previous, "status": payload.status.value}
 
 
@@ -242,6 +247,10 @@ async def assign_survey(
     data = {"survey_id": str(survey_id), "survey_title": result["survey"]["title"]}
     for a in result["assigned"]:
         await notifications.notify_user(str(a["user_id"]), NotificationType.SURVEY_AVAILABLE, data)
+    await AuditService(conn).log_if_team(
+        manager, "survey.assigned", "survey", survey_id,
+        {"title": result["survey"]["title"], "people": len(result["assigned"])},
+    )
     return {
         "assigned": [a["email"] for a in result["assigned"]],
         "already_assigned": result["already_assigned"],

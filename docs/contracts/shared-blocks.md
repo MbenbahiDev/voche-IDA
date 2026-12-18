@@ -1,4 +1,4 @@
-# Shared contract: trust labels, 4 tags, reports, private files, Requests and messaging
+# Shared contract: trust labels, 4 tags, reports, private files, Requests, messaging and flagging
 
 What every public block has in common. Developer 2 (Philip) provides it, Developer 1 (Gideon) uses it on cards, topic pages, search, guides, reviews and trials.
 
@@ -101,11 +101,11 @@ audience VARCHAR(20) NOT NULL DEFAULT 'everyone'
 | 409 | You already reported it |
 | 422 | Unknown type or reason |
 
-**Reasons:** `misinformation`, `harassment`, `spam`, `medical_advice`, `side_effect`, `self_harm`, `inappropriate_content`, `other`. Self-harm goes to the top of the queue and alerts the admins; side effects come next.
+**Reasons:** `misinformation`, `harassment`, `spam`, `medical_advice`, `side_effect`, `self_harm`, `inappropriate_content`, `other`. Self-harm goes to the top of the queue and alerts the VOCHE Team; side effects come next and alert it too. Side effects and medical advice get an escalation tag (section 7).
 
-**Types that work now:** `post`, `comment`, `resource`, `user`, `organisation`, `trial`, `event`.
+**Types that work now:** `post`, `comment`, `resource`, `user`, `organisation`, `trial`, `event`, `request`, `message`.
 
-**Types reserved for later:** `treatment`, `guide`, `output`, `story`, `experience_review`, `question`, `answer`, `course`, `funding_call`, `request`, `message`, `group`.
+**Types reserved for later:** `treatment`, `guide`, `output`, `story`, `experience_review`, `question`, `answer`, `course`, `funding_call`, `group`.
 
 When you create one of those tables, add one entry to `REPORTABLE` in `backend/app/models/moderation_model.py`. That is all the API needs. To filter the admin queue by it, also add a line to `CONTENT_FILTERS` in `frontend/src/pages/Admin/ModerationQueue.tsx`.
 
@@ -128,9 +128,9 @@ import { ReportButton } from '../components/blocks/ReportButton';
 <ReportButton type="guide" id={guide.id} iconOnly />   {/* small cards */}
 ```
 
-It opens the report dialog and asks visitors to sign in first. Don't show it on the user's own content.
+It opens the report dialog and asks visitors to sign in first. Don't show it on the user's own content. Wherever you show a person (a profile, a directory card), add `<ReportButton type="user" id={person.id} iconOnly />`, as chats and Request answers do.
 
-The old `POST /api/v1/community/{community_id}/report` still works and follows the same rules. It will be removed once nothing uses it.
+The old community routes (`POST /api/v1/community/{community_id}/report` and `/api/v1/community/admin/reports`) were removed in milestone 2.4: use `POST /api/v1/moderation/reports` for any content.
 
 ## 4. Private files
 
@@ -236,6 +236,38 @@ People connect, block, and write to each other in direct chats or in a Request's
 It opens the existing chat or starts one, and says why when the person doesn't take messages from you. To show or hide buttons beforehand, ask `GET /api/v1/messaging/people/{user_id}?request_id=` (`can_message`, `can_connect` and the reasons).
 
 **Live events.** New and deleted messages reach open tabs on the notifications socket as `chat_message` and `chat_message_deleted`; anything under the React Query key `['messaging']` refreshes on them.
+
+## 7. Flagging and the audit log
+
+**Check the text of every block members write** (stories, experience reviews, questions...) when it is published or edited. One call, after the row is saved:
+
+```python
+from app.services.moderation_service import flag_text
+
+check = await flag_text(conn, "story", story_id, title, body)
+```
+
+It looks for possible side effects, possible medical advice, self-harm, harassment, misinformation and spam. If something matches, it opens one report on the block in the VOCHE Team's moderation queue; a later edit refreshes that report. It never hides or changes the content.
+
+- **Side effects and medical advice are only ever flagged, never held or deleted**, whatever the score. Possible side effects are tagged `pharmacovigilance` and alert the team; possible medical advice is tagged `legal`.
+- For the other rules, `check.held` is true when the text is bad enough to wait for a moderator. Posts and replies do that; decide it for your block.
+- The block's type must be in `REPORTABLE` (section 3), so the queue can show its title, author and link.
+- The phrases are in `backend/app/core/moderation_rules.py`. It is a starter list in English until the medical team sends theirs.
+
+**Record what the VOCHE Team does.** Every action by Security or an admin goes in the audit log, which can only grow: the database refuses changes and deletions.
+
+```python
+from app.services.audit_service import AuditService
+
+await AuditService(conn).log_action(user_id=str(admin["id"]), action="guide.published",
+                                    target_type="guide", target_id=str(guide_id), metadata={"title": title})
+```
+
+- Name actions `area.what_happened`. Put `reason`, `note` or `title` in `metadata`: the portal shows them. No health data and no message text.
+- If members and the team share a route, use `log_if_team(user, ...)`: it records only the team.
+- `tests/test_acceptance_dev2.py` lists every staff-only route that changes something. It fails when you add one, until you log it and add it to the list.
+- For a new area, add its prefix to `AUDIT_CATEGORIES` (`services/admin_service.py`), `AuditCategory` (`api/v1/system.py`) and the two lists at the top of `frontend/src/pages/Admin/AuditPanel.tsx`.
+- Staff-only routes use `team_required` (Security and admins) or `admin_required`, from `api/middleware/admin_middleware.py`.
 
 ## Not in this contract yet
 

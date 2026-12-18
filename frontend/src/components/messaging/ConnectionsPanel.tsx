@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Skeleton } from '../ui/skeleton';
+import { ReportButton } from '../blocks/ReportButton';
 import { TrustBadge } from '../blocks/TrustBadge';
 import { MessageButton } from './MessageButton';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
@@ -95,6 +96,7 @@ export function ConnectionsPanel() {
                           onClick={() => act.mutate({ action: 'decline', id: c.id })}>
                     <X /> Decline
                   </Button>
+                  <ReportButton type="user" id={c.person.id} iconOnly />
                 </PersonRow>
               ))}
             </ul>

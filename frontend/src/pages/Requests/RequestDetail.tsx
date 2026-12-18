@@ -277,6 +277,7 @@ export default function RequestDetail() {
                 ) : request.posted_by ? (
                   <>Posted by {request.posted_by.display_name} <TrustBadge label={request.posted_by.trust_label} /></>
                 ) : null}
+                {!request.is_mine && request.posted_by?.id && <ReportButton type="user" id={request.posted_by.id} iconOnly />}
               </p>
             </div>
 
@@ -287,9 +288,10 @@ export default function RequestDetail() {
                   The VOCHE Team checked this Request before it opened. Companies can only reach patients and caregivers
                   through Requests like this one.
                 </p>
-                {request.organisation?.conflicts_of_interest && (
-                  <p><span className="font-medium">Conflicts of interest:</span> {request.organisation.conflicts_of_interest}</p>
-                )}
+                <p>
+                  <span className="font-medium">Conflicts of interest:</span>{' '}
+                  {request.organisation?.conflicts_of_interest?.trim() || 'the company has not declared any.'}
+                </p>
               </div>
             )}
 

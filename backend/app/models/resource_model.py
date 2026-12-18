@@ -2,7 +2,7 @@ import json
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 from app.models.base_model import DBModel
-from app.core.roles import is_admin
+from app.core.roles import is_security
 
 # What any reader may see about a resource (the storage key of its file stays internal)
 PUBLIC_COLUMNS = """
@@ -27,12 +27,12 @@ def _clean_tags(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def can_view_resource(resource: Dict[str, Any], viewer: Optional[Dict[str, Any]]) -> bool:
-    """Approved resources are public. Others only show to the person who submitted them and to admins."""
+    """Approved resources are public. Others only show to the person who submitted them and to the VOCHE Team."""
     if resource.get("approval_status", "approved") == "approved":
         return True
     if not viewer:
         return False
-    return is_admin(viewer) or str(resource.get("submitted_by")) == str(viewer.get("id"))
+    return is_security(viewer) or str(resource.get("submitted_by")) == str(viewer.get("id"))
 
 
 class ResourceModel(DBModel):

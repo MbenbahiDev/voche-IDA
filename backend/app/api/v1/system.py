@@ -5,19 +5,24 @@ Endpoints:
   POST   /system/feedback    — Submit user feedback (auth required)
   GET    /system/metadata    — Platform enums/metadata (public)
   GET    /system/status      — System monitoring (internal)
-  GET    /system/admin/overview — Health, review queues and platform figures (admins)
-  GET    /system/audit-logs  — Admin decisions, most recent first (admins)
+  GET    /system/admin/overview — Health, review queues and platform figures (VOCHE Team)
+  GET    /system/audit-logs  — The audit log, most recent first, with filters (VOCHE Team)
+  GET    /system/audit-logs/export — The filtered audit log as CSV (admins); the export is logged
   GET    /health             — Health check (public, registered at root level)
 """
 import logging
+from datetime import date, datetime, timezone
 from typing import Literal, Optional, List
+from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, HTTPException
+from fastapi.responses import Response
 from app.core.roles import is_admin
 
 from app.api.dependencies.connections import get_connection
-from app.api.middleware.admin_middleware import admin_required
+from app.api.middleware.admin_middleware import admin_required, team_required
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
-from app.services.admin_service import admin_overview, list_audit_logs
+from app.services.admin_service import admin_overview, export_audit_logs, list_audit_logs
+from app.services.audit_service import AuditService
 from app.services.system_service import SystemService
 from app.schemas.system import FeedbackRequest
 from app.db.redis import get_redis_client
@@ -184,6 +189,17 @@ async def send_announcement(
         org_id=data.org_id,
         group_id=data.group_id,
     )
+    await AuditService(conn).log_action(
+        user_id=str(current_user["id"]),
+        action="system.announcement_sent",
+        target_type="working_group" if data.group_id else "organisation" if data.org_id else None,
+        target_id=str(data.group_id or data.org_id) if (data.group_id or data.org_id) else None,
+        metadata={
+            "scope": result.get("scope"),
+            "title": data.title,
+            "sent_count": result.get("sent_count"),
+        },
+    )
 
     return {
         "success": True,
@@ -229,22 +245,70 @@ async def system_status(
 @router.get("/admin/overview")
 async def get_admin_overview(
     conn=Depends(get_connection),
-    current_user: dict = Depends(admin_required),
+    current_user: dict = Depends(team_required),
 ):
-    """Platform health, what waits for review, and a few platform figures (admins only)."""
+    """Platform health, what waits for review in each tab, and a few platform figures (VOCHE Team)."""
     return await admin_overview(conn)
+
+
+AuditCategory = Literal[
+    "moderation", "verification", "request", "resource", "event", "trial", "organisation", "survey",
+    "file", "account", "system", "audit",
+]
+
+
+def _audit_filters(
+    category: Optional[AuditCategory] = Query(None, description="Kind of action, by its name"),
+    actor_id: Optional[UUID] = Query(None, description="Only what this person did"),
+    team_only: bool = Query(False, description="Only actions by Security staff and admins"),
+    target_type: Optional[str] = Query(None, max_length=50),
+    target_id: Optional[UUID] = Query(None),
+    search: Optional[str] = Query(None, max_length=100, description="Words in the action, details or name"),
+    date_from: Optional[date] = Query(None, description="From this day (UTC), included"),
+    date_to: Optional[date] = Query(None, description="To this day (UTC), included"),
+) -> dict:
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=422, detail="The start date is after the end date")
+    return {
+        "category": category,
+        "actor_id": str(actor_id) if actor_id else None,
+        "team_only": team_only,
+        "target_type": target_type,
+        "target_id": str(target_id) if target_id else None,
+        "search": search.strip() if search and search.strip() else None,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
 
 
 @router.get("/audit-logs")
 async def get_audit_logs(
-    category: Optional[Literal["moderation", "verification", "resource", "event"]] = Query(None),
+    filters: dict = Depends(_audit_filters),
     page: int = Query(1, ge=1),
     limit: int = Query(25, ge=1, le=100),
     conn=Depends(get_connection),
+    current_user: dict = Depends(team_required),
+):
+    """The audit log, most recent first: who did what, to what, and when (VOCHE Team).
+    Entries can't be changed or deleted; meta.retention says how long they are kept."""
+    return await list_audit_logs(conn, page=page, limit=limit, **filters)
+
+
+@router.get("/audit-logs/export")
+async def export_audit_log(
+    filters: dict = Depends(_audit_filters),
+    conn=Depends(get_connection),
     current_user: dict = Depends(admin_required),
 ):
-    """Admin decisions (moderation, licences, resources, events), most recent first (admins only)."""
-    return await list_audit_logs(conn, category, page, limit)
+    """The filtered audit log as a CSV file, most recent first, up to 10,000 rows (admins only).
+    The export is recorded in the audit log."""
+    text, _ = await export_audit_logs(conn, current_user, **filters)
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return Response(
+        content="\ufeff" + text,  # lets spreadsheet programs read accents correctly
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="voche-audit-log-{day}.csv"'},
+    )
 
 
 # ── GET /health ─────────────────────────────────────────────────────────────

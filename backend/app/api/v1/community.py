@@ -8,7 +8,7 @@ from app.api.dependencies.connections import get_connection
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
 from app.models.community_model import CommunityModel, can_view_content
 from app.models.user_model import UserModel
-from app.services.moderation_service import ModerationError, ModerationService
+from app.services.audit_service import AuditService
 from app.schemas.community import (
     CommunityListResponse,
     CommunityResponse,
@@ -19,10 +19,6 @@ from app.schemas.community import (
     EditPostRequest,
     PostDetailsWithReplies,
     PostListResponse,
-    ReportContentRequest,
-    ReportResponse,
-    ReportListResponse,
-    ResolveReportRequest,
     CommunitySortOption,
     PostSortOption,
 )
@@ -33,6 +29,24 @@ router = APIRouter(prefix="/community", tags=["Community"])
 # Helper to check admin
 def _is_admin(user: dict) -> bool:
     return is_admin(user)
+
+
+async def _author(conn, target_type: str, target_id: str):
+    table, key = ("forum_posts", "post_id") if target_type == "post" else ("comments", "comment_id")
+    return await conn.fetchval(f"SELECT user_id FROM {table} WHERE {key} = $1", target_id)
+
+
+async def _log_team_change(conn, user: dict, target_type: str, target_id: str, change: str,
+                           author_id, details: Optional[dict] = None) -> None:
+    """An admin editing or deleting someone else's post or reply is recorded in the audit log."""
+    if author_id and str(author_id) != str(user["id"]):
+        await AuditService(conn).log_action(
+            user_id=str(user["id"]),
+            action=f"moderation.{target_type}_{change}",
+            target_type=target_type,
+            target_id=target_id,
+            metadata={"author_id": str(author_id), **(details or {})},
+        )
 
 
 _POST_NOT_FOUND = {
@@ -79,91 +93,6 @@ async def list_communities(
 
 
 
-
-
-# ======================================================================
-# ADMIN REPORTS (global, no community scope)
-# ======================================================================
-# NOTE: Admin routes are defined BEFORE /{community_id}/... routes
-# to prevent FastAPI from trying to match "admin" as a UUID.
-
-# ----------------------------------------------------------------------
-# 10. ADMIN: LIST REPORTS
-# ----------------------------------------------------------------------
-@router.get("/admin/reports", response_model=ReportListResponse)
-async def list_reports(
-    page: int = Query(1, ge=1),
-    limit: int = Query(20, ge=1, le=100),
-    report_status: Optional[str] = Query(None, description="Filter: pending, reviewed, resolved"),
-    community_id: Optional[UUID] = Query(None, description="Filter by community"),
-    conn=Depends(get_connection),
-    current_user: dict = Depends(auth_middleware),
-):
-    """List all reports across communities. Admin only."""
-    if not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Admin access required")
-    model = CommunityModel(conn)
-    result = await model.list_reports(page=page, limit=limit, status=report_status)
-    return result
-
-
-# ----------------------------------------------------------------------
-# 11. ADMIN: RESOLVE REPORT
-# ----------------------------------------------------------------------
-@router.patch("/admin/reports/{report_id}")
-async def resolve_report(
-    report_id: UUID,
-    request: ResolveReportRequest,
-    conn=Depends(get_connection),
-    current_user: dict = Depends(auth_middleware),
-):
-    """Resolve/review a report. Admin only."""
-    if not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Admin access required")
-    model = CommunityModel(conn)
-    try:
-        result = await model.resolve_report(
-            report_id=str(report_id),
-            moderator_id=current_user["id"],
-            status=request.status,
-            action_taken=request.action_taken,
-            resolution_notes=request.resolution_notes,
-        )
-        return {"success": True, "data": result}
-    except ValueError as e:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {"code": "NOT_FOUND", "message": str(e)},
-            },
-        )
-
-
-# ----------------------------------------------------------------------
-# 12. ADMIN: DELETE REPORT
-# ----------------------------------------------------------------------
-@router.delete("/admin/reports/{report_id}")
-async def delete_report(
-    report_id: UUID,
-    conn=Depends(get_connection),
-    current_user: dict = Depends(auth_middleware),
-):
-    """Delete a report. Admin only."""
-    if not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Admin access required")
-    model = CommunityModel(conn)
-    try:
-        await model.delete_report(str(report_id))
-        return {"success": True, "message": "Report deleted"}
-    except ValueError as e:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "success": False,
-                "error": {"code": "NOT_FOUND", "message": str(e)},
-            },
-        )
 
 
 # ======================================================================
@@ -333,6 +262,7 @@ async def edit_post(
                 },
             },
         )
+    author_id = await _author(conn, "post", str(post_id)) if _is_admin(current_user) else None
     try:
         post = await model.edit_post(
             post_id=str(post_id),
@@ -348,6 +278,8 @@ async def edit_post(
                     "error": {"code": "NOT_FOUND", "message": "Post not found"},
                 },
             )
+        await _log_team_change(conn, current_user, "post", str(post_id), "edited", author_id,
+                               {"fields": sorted(updates)})
         return {"success": True, "data": post}
     except PermissionError as e:
         raise HTTPException(
@@ -371,6 +303,7 @@ async def delete_post(
 ):
     """Soft delete a post. Only author or admin. Auth required."""
     model = CommunityModel(conn)
+    author_id = await _author(conn, "post", str(post_id)) if _is_admin(current_user) else None
     try:
         deleted = await model.soft_delete_post(
             post_id=str(post_id),
@@ -385,6 +318,7 @@ async def delete_post(
                     "error": {"code": "NOT_FOUND", "message": "Post not found"},
                 },
             )
+        await _log_team_change(conn, current_user, "post", str(post_id), "deleted", author_id)
         return {"success": True, "message": "Post deleted"}
     except PermissionError as e:
         raise HTTPException(
@@ -470,6 +404,7 @@ async def edit_reply(
 ):
     """Edit a reply/comment. Only author or admin. Auth required."""
     model = CommunityModel(conn)
+    author_id = await _author(conn, "comment", str(comment_id)) if _is_admin(current_user) else None
     try:
         comment = await model.edit_comment(
             comment_id=str(comment_id),
@@ -485,6 +420,7 @@ async def edit_reply(
                     "error": {"code": "NOT_FOUND", "message": "Comment not found"},
                 },
             )
+        await _log_team_change(conn, current_user, "comment", str(comment_id), "edited", author_id)
         return comment
     except PermissionError as e:
         raise HTTPException(
@@ -508,6 +444,7 @@ async def delete_reply(
 ):
     """Soft delete a reply/comment. Only author or admin. Auth required."""
     model = CommunityModel(conn)
+    author_id = await _author(conn, "comment", str(comment_id)) if _is_admin(current_user) else None
     try:
         deleted = await model.soft_delete_comment(
             comment_id=str(comment_id),
@@ -522,6 +459,7 @@ async def delete_reply(
                     "error": {"code": "NOT_FOUND", "message": "Comment not found"},
                 },
             )
+        await _log_team_change(conn, current_user, "comment", str(comment_id), "deleted", author_id)
         return {"success": True, "message": "Comment deleted"}
     except PermissionError as e:
         raise HTTPException(
@@ -689,33 +627,3 @@ async def unlike_reply(
         )
 
 
-# ----------------------------------------------------------------------
-# 9c. REPORT CONTENT
-# ----------------------------------------------------------------------
-@router.post(
-    "/{community_id}/report",
-    response_model=ReportResponse,
-    status_code=status.HTTP_201_CREATED,
-    deprecated=True,
-)
-async def report_content(
-    community_id: UUID,
-    request: ReportContentRequest,
-    conn=Depends(get_connection),
-    current_user: dict = Depends(auth_middleware),
-):
-    """Replaced by POST /moderation/reports, which accepts any content. Kept until every page uses it."""
-    try:
-        return await ModerationService(conn).report(
-            reporter_id=str(current_user["id"]),
-            target_type=request.target_type.value,
-            target_id=str(request.target_id),
-            reason=request.reason.value,
-            description=request.description,
-            community_id=str(community_id),
-        )
-    except ModerationError as e:
-        raise HTTPException(
-            status_code=e.status_code,
-            detail={"success": False, "error": {"code": e.code, "message": e.message}},
-        )

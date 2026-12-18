@@ -15,6 +15,14 @@ export interface AdminOverview {
   queues: {
     open_reports: number;
     critical_reports: number;
+    /** Flagged by the automatic checks (the Moderation queue) */
+    open_flags: number;
+    critical_flags: number;
+    /** Reported by members (the Reports tab) */
+    open_member_reports: number;
+    critical_member_reports: number;
+    /** Tagged for pharmacovigilance or legal and not passed on yet */
+    escalations_waiting: number;
     pending_licences: number;
     /** Licences, organisations and company accounts */
     pending_verifications: number;
@@ -37,12 +45,29 @@ export interface AdminOverview {
   };
 }
 
-export type AuditCategory = 'moderation' | 'verification' | 'resource' | 'event';
+export type AuditCategory =
+  | 'moderation' | 'verification' | 'request' | 'resource' | 'event' | 'trial' | 'organisation' | 'survey'
+  | 'file' | 'account' | 'system' | 'audit';
+
+export interface AuditFilters {
+  category?: AuditCategory;
+  actor_id?: string;
+  /** Only actions by Security staff and admins */
+  team_only?: boolean;
+  target_type?: string;
+  target_id?: string;
+  search?: string;
+  /** Whole days (YYYY-MM-DD, UTC), both included */
+  date_from?: string;
+  date_to?: string;
+}
 
 export interface AuditLogEntry {
   log_id: string;
   user_id?: string | null;
   actor_name?: string | null;
+  /** security or admin for the VOCHE Team; user for members; none for system actions */
+  actor_role?: string | null;
   action: string;
   target_type?: string | null;
   target_id?: string | null;
@@ -52,7 +77,7 @@ export interface AuditLogEntry {
 
 export interface Page<T> {
   data: T[];
-  meta: { total: number; page: number; limit: number; total_pages?: number; pages?: number };
+  meta: { total: number; page: number; limit: number; total_pages?: number; pages?: number; retention?: string };
 }
 
 export interface PendingLicence {
@@ -91,9 +116,24 @@ export const adminService = {
     return response.data;
   },
 
-  getAuditLogs: async (params: { category?: AuditCategory; page?: number; limit?: number }): Promise<Page<AuditLogEntry>> => {
+  getAuditLogs: async (params: AuditFilters & { page?: number; limit?: number }): Promise<Page<AuditLogEntry>> => {
     const response = await apiClient.get(SYSTEM.AUDIT_LOGS, { params });
     return response.data;
+  },
+
+  /** Download the filtered audit log as a CSV file (admins). The export is recorded in the log. */
+  exportAuditLogs: async (filters: AuditFilters): Promise<void> => {
+    const response = await apiClient.get(SYSTEM.AUDIT_EXPORT, { params: filters, responseType: 'blob' });
+    const disposition: string = response.headers?.['content-disposition'] ?? '';
+    const name = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? 'voche-audit-log.csv';
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   },
 
   // Doctor licences

@@ -171,7 +171,9 @@ async def test_side_effects_and_self_harm_go_ahead_of_other_reports(client, setu
     await send(client, setup["other"], "event", event_id, reason="self_harm")
     priorities = [(i["reason"], i["priority"]) for i in await queue(client, setup["admin"])]
     assert priorities == [("self_harm", "critical"), ("side_effect", "high"), ("spam", "normal")]
-    assert [n["title"] for n in await notifications_for(setup["admin"])] == ["Urgent report: possible self-harm"]
+    assert [n["title"] for n in await notifications_for(setup["admin"])] == [
+        "Possible side effect to pass on", "Urgent report: possible self-harm",
+    ]
 
 
 async def test_a_resolved_report_closes_every_report_on_that_content(client, setup):  # noqa: F811
@@ -209,12 +211,14 @@ async def test_posts_are_hidden_or_deleted_not_resolved(client, setup):  # noqa:
     assert res.status_code == 400
 
 
-async def test_the_old_community_route_shares_the_same_rules(client, setup):  # noqa: F811
+async def test_the_old_community_report_routes_are_gone(client, setup):  # noqa: F811
     post = await make_post(client, setup["community_id"], setup["author"])
     body = {"target_type": "post", "target_id": post["post_id"], "reason": "spam"}
     old = f"{BASE}/community/{setup['community_id']}/report"
-    assert (await client.post(old, json=body, headers=setup["other"]["headers"])).status_code == 201
-    assert (await send(client, setup["other"], "post", post["post_id"])).status_code == 409
+    assert (await client.post(old, json=body, headers=setup["other"]["headers"])).status_code in (404, 405)
+    res = await client.get(f"{BASE}/community/admin/reports", headers=setup["admin"]["headers"])
+    assert res.status_code in (404, 405, 422)
+    assert (await send(client, setup["other"], "post", post["post_id"])).status_code == 201
 
 
 async def test_the_database_accepts_every_value_of_the_contract(client, setup):  # noqa: F811

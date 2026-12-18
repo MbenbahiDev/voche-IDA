@@ -13,6 +13,7 @@ This service wraps AuditLogModel and provides a clean, reusable API.
 import logging
 from typing import Optional, Dict, Any
 
+from app.core.roles import is_security
 from app.models.system_model import AuditLogModel
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,42 @@ class AuditService:
             target_type=target_type,
             page=page,
             limit=limit,
+        )
+
+    async def log_if_team(
+        self,
+        user: Dict[str, Any],
+        action: str,
+        target_type: Optional[str] = None,
+        target_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """For routes that members and the VOCHE Team share: record it only when the team does it."""
+        if is_security(user):
+            await self.log_action(
+                user_id=str(user["id"]), action=action, target_type=target_type,
+                target_id=str(target_id) if target_id else None, metadata=metadata,
+            )
+
+    async def log_team_file_access(
+        self,
+        user: Dict[str, Any],
+        file: str,
+        target_type: str,
+        target_id: str,
+        owner_id: Optional[str] = None,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Record when Security staff or an admin opens someone else's private file
+        (a licence, a verification document, a file attached to an answer...)."""
+        if not is_security(user) or (owner_id and str(owner_id) == str(user["id"])):
+            return
+        await self.log_action(
+            user_id=str(user["id"]),
+            action="file.opened",
+            target_type=target_type,
+            target_id=str(target_id),
+            metadata={"file": file, "owner_id": str(owner_id) if owner_id else None, **(details or {})},
         )
 
     # ── CONVENIENCE METHODS ─────────────────────────────────────────────

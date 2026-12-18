@@ -98,6 +98,8 @@ export const MODERATION = {
   REPORT: `${API_BASE}/moderation/reports`,
   QUEUE: `${API_BASE}/moderation/queue`,
   DECIDE: (reportId: string) => `${API_BASE}/moderation/reports/${reportId}/decide`,
+  ESCALATION: (reportId: string) => `${API_BASE}/moderation/reports/${reportId}/escalation`,
+  ESCALATION_SENT: (reportId: string) => `${API_BASE}/moderation/reports/${reportId}/escalation/sent`,
 };
 
 export const CLINICAL = {
@@ -155,7 +157,6 @@ export const COMMUNITY = {
   UNLIKE_REPLY: (communityId: string, replyId: string) => `${API_BASE}/community/${communityId}/replies/${replyId}/unlike`,
   DELETE_POST: (communityId: string, postId: string) => `${API_BASE}/community/${communityId}/posts/${postId}`,
   DELETE_REPLY: (communityId: string, replyId: string) => `${API_BASE}/community/${communityId}/replies/${replyId}`,
-  ADMIN_REPORTS: `${API_BASE}/community/admin/reports`,
 };
 
 export const ORGANIZATIONS = {
@@ -204,4 +205,5 @@ export const SYSTEM = {
   FEEDBACK_LOCK: `${API_BASE}/system/feedback/lock`,
   ADMIN_OVERVIEW: `${API_BASE}/system/admin/overview`,
   AUDIT_LOGS: `${API_BASE}/system/audit-logs`,
+  AUDIT_EXPORT: `${API_BASE}/system/audit-logs/export`,
 };

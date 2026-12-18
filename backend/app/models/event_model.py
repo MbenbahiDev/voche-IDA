@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from datetime import date
 
 from app.models.base_model import DBModel
-from app.core.roles import is_admin
+from app.core.roles import is_security
 
 DETAIL_COLUMNS = """
     event_id, title, description, event_date, event_time,
@@ -22,12 +22,12 @@ DETAIL_COLUMNS = """
 
 
 def can_view_event(event: Dict[str, Any], viewer: Optional[Dict[str, Any]]) -> bool:
-    """Approved events are public. Others only show to the person who suggested them and to admins."""
+    """Approved events are public. Others only show to the person who suggested them and to the VOCHE Team."""
     if event.get("approval_status", "approved") == "approved":
         return True
     if not viewer:
         return False
-    return is_admin(viewer) or str(event.get("created_by")) == str(viewer.get("id"))
+    return is_security(viewer) or str(event.get("created_by")) == str(viewer.get("id"))
 
 
 class EventModel(DBModel):
