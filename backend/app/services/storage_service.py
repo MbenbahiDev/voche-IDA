@@ -1,8 +1,10 @@
 """
-Storage for private files: licences, verification documents and uploaded resources.
+Storage for private files: licences, verification documents, uploaded resources and files attached
+to answers. Profile pictures are kept here too, but are public (avatar_service).
 
 Development uses a local folder. Production uses any S3-compatible service
-(Amazon S3, Cloudflare R2, Supabase Storage), chosen with STORAGE_BACKEND=s3.
+(Neon Object Storage, Amazon S3, Cloudflare R2, Supabase Storage), chosen with STORAGE_BACKEND=s3.
+The local folder is lost whenever a hosted backend is rebuilt.
 
 Private files are never served by /static, and no endpoint sends them directly.
 An endpoint first checks who is asking, then hands out a link that stops working
@@ -13,6 +15,7 @@ after PRIVATE_LINK_MINUTES (kept between 5 and 15 minutes):
 import asyncio
 import hashlib
 import hmac
+import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -24,6 +27,8 @@ from urllib.parse import quote
 import jwt
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 LINK_PATH = "/api/v1/files/"
 MIN_LINK_MINUTES = 5
@@ -219,12 +224,29 @@ def get_private_storage() -> LocalStorage | S3Storage:
             region_name=settings.s3_region or None,
             aws_access_key_id=settings.s3_access_key_id or None,
             aws_secret_access_key=settings.s3_secret_access_key or None,
-            # Signature version 4: the one Cloudflare R2 and Supabase Storage accept for links
-            config=Config(signature_version="s3v4"),
+            # Signature version 4: the one Neon, Cloudflare R2 and Supabase Storage accept for links.
+            # Path style (https://host/bucket/key): the only one Neon accepts, and all of them do.
+            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
         )
         return S3Storage(client, settings.s3_bucket)
     os.makedirs(settings.private_uploads_dir, exist_ok=True)
     return LocalStorage(settings.private_uploads_dir)
+
+
+async def check_storage() -> bool:
+    """Say in the log, when the backend starts, where files go and whether the bucket answers.
+    Without this a wrong setting only shows when a member's upload fails. Never stops the start."""
+    try:
+        storage = get_private_storage()
+        if isinstance(storage, S3Storage):
+            await asyncio.to_thread(storage.client.head_bucket, Bucket=storage.bucket)
+            logger.info(f"File storage ready: S3 bucket '{storage.bucket}'")
+        else:
+            logger.info(f"File storage: local folder '{storage.root}' (lost when a hosted backend is rebuilt)")
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"File storage is not working, uploads will fail: {type(e).__name__}: {e}")
+        return False
 
 
 async def private_link(key: str, *, file_name: str, content_type: str,
