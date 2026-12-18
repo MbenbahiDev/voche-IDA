@@ -1,21 +1,23 @@
-from datetime import date, datetime
+from datetime import date
 from typing import Optional, List, Any, Dict
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Form, status
 from app.core.roles import is_admin, is_health_worker
 from pydantic import BaseModel, EmailStr
-import os
-import shutil
+import logging
 
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_onboarding
 from app.api.dependencies.connections import get_connection, get_transaction
 from app.models.doctor_model import DoctorModel
 from app.models.profile_model import ProfileModel
 from app.models.user_model import UserModel
+from app.services.avatar_service import delete_avatar as delete_avatar_file, save_avatar
 from app.schemas.user import OnboardingComplete, UserDetailsResponse, UserProfileUpdate
 from app.services.verification_service import (
     check_expiration_date, delete_licence, store_licence, submit_licence,
 )
 from app.schemas.notification import NotificationPreferences
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -75,51 +77,19 @@ async def upload_avatar(
     """
     Upload user avatar. Max 2MB, allowed formats: PNG, JPEG, JPG, WEBP.
     """
-    allowed_content_types = ["image/png", "image/jpeg", "image/jpg", "image/webp"]
-    allowed_extensions = [".png", ".jpeg", ".jpg", ".webp"]
-    
-    ext = os.path.splitext(file.filename)[1].lower()
-    if ext not in allowed_extensions:
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Invalid file extension. Allowed extensions: {', '.join(allowed_extensions)}"
-        )
-        
-    if file.content_type not in allowed_content_types:
-        raise HTTPException(
-            status_code=400, 
-            detail="Invalid content type. Allowed formats: PNG, JPEG, JPG, WEBP."
-        )
-
-    # Check size
-    try:
-        file.file.seek(0, 2)
-        file_size = file.file.tell()
-        file.file.seek(0)
-    except Exception:
-        file_size = 0
-        
-    if file_size > 2 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File size exceeds the maximum limit of 2MB.")
-
-    # Save File
-    upload_dir = "uploads/avatars"
-    os.makedirs(upload_dir, exist_ok=True)
-    timestamp = int(datetime.now().timestamp())
-    filename = f"{current_user['id']}_{timestamp}{ext}"
-    file_path = os.path.join(upload_dir, filename)
-    
-    try:
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail="File upload failed")
-        
-    avatar_url = f"/static/avatars/{filename}"
-    
     profile_model = ProfileModel(conn)
-    await profile_model.update_profile(current_user['id'], {"avatar": avatar_url})
-    
+    profile = await profile_model.get_profile_by_user_id(current_user["id"])
+    try:
+        avatar_url = await save_avatar(str(current_user["id"]), file)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Avatar upload failed: {e}")
+        raise HTTPException(status_code=500, detail="File upload failed")
+    await profile_model.update_profile(current_user["id"], {"avatar": avatar_url})
+    if profile:
+        await delete_avatar_file(profile.avatar)  # the one it replaces
+
     return {
         "success": True,
         "message": "Avatar uploaded successfully",
@@ -141,15 +111,8 @@ async def delete_avatar(
     if not profile or not profile.avatar:
         raise HTTPException(status_code=404, detail="Avatar not found")
         
-    if profile.avatar.startswith("/static/"):
-        relative_path = profile.avatar.replace("/static/", "uploads/")
-        if os.path.exists(relative_path):
-            try:
-                os.remove(relative_path)
-            except Exception:
-                pass
-                
     await profile_model.update_profile(current_user['id'], {"avatar": None})
+    await delete_avatar_file(profile.avatar)
     
     return {
         "success": True,

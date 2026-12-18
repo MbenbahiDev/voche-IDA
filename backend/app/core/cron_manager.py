@@ -1,15 +1,12 @@
 import asyncio
 import logging
-import os
 from typing import Callable, Coroutine, List
 from app.db.postgres import PostgresDB
 from app.models.user_model import UserModel
+from app.services.avatar_service import delete_avatar
 from app.services.verification_service import delete_licence
 
 logger = logging.getLogger(__name__)
-
-# Same folder that main.py serves at /static (relative to the backend folder)
-UPLOADS_DIR = "uploads"
 
 class CronJob:
     def __init__(self, name: str, func: Callable[[], Coroutine], interval_seconds: int):
@@ -53,18 +50,6 @@ class CronManager:
 
 # --- Cron Tasks ---
 
-def _remove_uploaded_file(url: str | None):
-    """Delete a file saved under uploads/ and served at /static/..."""
-    if not url or not url.startswith("/static/"):
-        return
-    path = os.path.join(UPLOADS_DIR, url[len("/static/"):])
-    if os.path.realpath(path).startswith(os.path.realpath(UPLOADS_DIR) + os.sep) and os.path.isfile(path):
-        try:
-            os.remove(path)
-        except OSError as e:
-            logger.warning(f"Could not delete uploaded file {path}: {e}")
-
-
 async def purge_deleted_accounts():
     """
     Anonymize user accounts scheduled for deletion that have passed their 1-week grace period.
@@ -79,7 +64,7 @@ async def purge_deleted_accounts():
         for user_id in await user_model.get_users_due_for_deletion():
             try:
                 removed = await user_model.anonymize_user(user_id)
-                _remove_uploaded_file(removed["avatar"])
+                await delete_avatar(removed["avatar"])
                 for document in removed["documents"]:
                     await delete_licence(document)
                 anonymized += 1

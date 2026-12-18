@@ -2,7 +2,7 @@ import os
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -10,7 +10,9 @@ from app.core.config import settings
 from app.db.postgres import PostgresDB
 from app.db.redis import connect_redis, disconnect_redis
 from app.db.init_db import init_db
+from app.services.avatar_service import read_avatar
 from app.services.connection_manager import manager as live_notifications
+from app.services.storage_service import check_storage
 from app.api.v1.auth import router as auth_router
 from app.api.v1.users import router as users_router
 from app.api.v1.clinical import router as clinical_router
@@ -51,6 +53,7 @@ async def lifespan(app: FastAPI):
         await connect_redis()
     except Exception as e:
         logger.warning(f"Redis connection failed: {e}")
+    await check_storage()
     # Live notifications reach every backend instance through Redis when it is connected
     await live_notifications.start()
 
@@ -75,6 +78,20 @@ app = FastAPI(
     openapi_url="/api/v1/openapi.json",
     redirect_slashes=False
 )
+
+
+@app.get("/static/avatars/{name}", include_in_schema=False)
+async def avatar_picture(name: str):
+    """Profile pictures, from the file storage. Declared before /static, which would look in a local folder.
+    A new picture always gets a new address, so browsers can keep it for a day."""
+    picture = await read_avatar(name)
+    if picture is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    data, content_type = picture
+    return Response(content=data, media_type=content_type, headers={
+        "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff",
+    })
+
 
 os.makedirs("uploads", exist_ok=True)
 app.mount("/static", StaticFiles(directory="uploads"), name="static")
