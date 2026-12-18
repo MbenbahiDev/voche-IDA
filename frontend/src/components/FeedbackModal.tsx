@@ -63,10 +63,9 @@ export default function FeedbackModal() {
         setIsLocked(false);
       }
     };
+    // When the page loads, and when the form opens or closes. Not on a timer: every open tab, even in the
+    // background, would keep the database awake day and night.
     checkLock();
-    // Check every minute in case they leave the page open
-    const interval = setInterval(checkLock, 60000);
-    return () => clearInterval(interval);
   }, [open]);
 
   if (isLocked) {

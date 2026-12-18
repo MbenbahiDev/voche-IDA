@@ -9,7 +9,9 @@ import { useLiveConnected } from './useNotifications';
 /** Everything about chats and connections lives under this key: refresh it after any change. */
 export const MESSAGING_KEY = ['messaging'];
 
-/** Unread messages for the menu badge. Live events refresh it; without them it checks every 15 seconds. */
+/** Unread messages for the menu badge. Live events refresh it (and catching up when the live connection comes
+ * back); without them it checks every 15 seconds. No slower polling while live: every open page would keep the
+ * database awake. */
 export function useUnreadMessages() {
   const { isAuthenticated } = useAuthContext();
   const live = useLiveConnected();
@@ -17,7 +19,7 @@ export function useUnreadMessages() {
     queryKey: [...MESSAGING_KEY, 'unread'],
     queryFn: messagingService.unread,
     enabled: isAuthenticated,
-    refetchInterval: live ? 60_000 : 15_000,
+    refetchInterval: live ? false : 15_000,
   });
 }
 

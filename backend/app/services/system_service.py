@@ -17,6 +17,15 @@ logger = logging.getLogger(__name__)
 _app_start_time = time.time()
 
 
+async def database_answers() -> bool:
+    """One real query, for the health check with ?database=true."""
+    try:
+        async with PostgresDB.get_pool().acquire(timeout=10) as conn:
+            return await conn.fetchval("SELECT 1") == 1
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class SystemService:
     """
     High-level system operations.
@@ -59,18 +68,15 @@ class SystemService:
 
     # ── HEALTH CHECK ────────────────────────────────────────────────────
 
-    async def health_check(self) -> Dict[str, Any]:
-        """
-        Returns API health status with DB connectivity.
-        """
+    @staticmethod
+    def health(database_ok: Optional[bool]) -> Dict[str, Any]:
+        """The health answer. database_ok is None when the database was not checked."""
         from datetime import datetime, timezone
 
-        db_ok = await self.model.check_db_connectivity()
-
         return {
-            "status": "healthy" if db_ok else "degraded",
+            "status": "degraded" if database_ok is False else "healthy",
             "version": "1.0.0",
-            "database": "connected" if db_ok else "disconnected",
+            "database": {None: "not checked", True: "connected", False: "disconnected"}[database_ok],
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 
