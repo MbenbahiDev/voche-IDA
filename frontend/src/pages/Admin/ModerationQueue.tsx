@@ -3,14 +3,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, Ban, Bot, CheckCheck, CheckCircle2, ExternalLink, EyeOff, Flag, MessageSquare, ShieldCheck, Trash2, UserX,
+  AlertTriangle, Ban, Bot, CheckCheck, CheckCircle2, ExternalLink, EyeOff, Flag, MessageSquare, Pill, Scale, Send,
+  ShieldCheck, Tag, Trash2, UserX, X,
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
+import { useAuthContext } from '../../contexts/AuthContext';
 import { useErrorHandler } from '../../hooks/useErrorHandler';
 import {
-  moderationService, type ModerationAction, type QueueFilters, type QueueItem, type ReportPriority,
+  moderationService, type Escalation, type EscalationFilter, type ModerationAction, type QueueFilters, type QueueItem,
+  type ReportPriority,
 } from '../../services/moderationService';
 import { REPORT_TARGET_NAMES, type ReportTargetType } from '../../types/blocks';
 import { DecisionDialog, EmptyState, LoadingCards, Pager, ToneBadge, type DecisionConfig } from './AdminParts';
@@ -22,12 +25,34 @@ const REASONS: Record<string, string> = {
   self_harm: 'Possible self-harm',
   spam: 'Spam',
   inappropriate_content: 'Inappropriate content',
-  medical_advice: 'Unsafe medical advice',
-  side_effect: 'Side effect',
+  medical_advice: 'Possible medical advice',
+  side_effect: 'Possible side effect',
   other: 'Other',
 };
 
 const PRIORITY_TONE: Record<ReportPriority, Tone> = { critical: 'red', high: 'amber', normal: 'gray' };
+
+const ESCALATIONS: Record<Escalation, { label: string; what: string; tone: Tone }> = {
+  pharmacovigilance: { label: 'Pharmacovigilance', what: 'a possible side effect', tone: 'amber' },
+  legal: { label: 'Legal', what: 'possible medical advice', tone: 'blue' },
+};
+
+const ESCALATION_FILTERS: { value: EscalationFilter; label: string }[] = [
+  { value: 'waiting', label: 'To pass on' },
+  { value: 'pharmacovigilance', label: 'Pharmacovigilance' },
+  { value: 'legal', label: 'Legal' },
+  { value: 'any', label: 'All tagged' },
+];
+
+const PASSED_ON: DecisionConfig = {
+  title: 'Mark as passed on?',
+  description: 'Record who you sent it to. This can\'t be changed afterwards, and it is kept in the audit log.',
+  confirmLabel: 'Mark as passed on',
+  reason: 'required',
+  reasonLabel: 'Sent to',
+  reasonHint: 'A name, a team or email address, or a reference number',
+  minReason: 2,
+};
 
 const CONTENT_STATUS: Record<string, { label: string; tone: Tone }> = {
   approved: { label: 'Visible', tone: 'green' },
@@ -128,26 +153,56 @@ const CONTENT_FILTERS: { value: ReportTargetType; label: string }[] = [
 
 const ALL = 'all';
 
-export default function ModerationQueue() {
+/** A list of reports for the VOCHE Team. source: only flags (auto_filter) or only member reports (user).
+ * escalations: every report tagged for pharmacovigilance or legal, decided or not. */
+export default function ModerationQueue({ source, escalations = false }: {
+  source?: 'user' | 'auto_filter'; escalations?: boolean;
+}) {
   const queryClient = useQueryClient();
   const { handleError } = useErrorHandler();
   const classes = useDialogClasses();
+  const { user } = useAuthContext();
+  const isAdmin = user?.platform_role === 'admin';
   const [status, setStatus] = useState<'open' | 'closed'>('open');
+  const [escalation, setEscalation] = useState<EscalationFilter>('waiting');
   const [priority, setPriority] = useState<string>(ALL);
   const [targetType, setTargetType] = useState<string>(ALL);
   const [page, setPage] = useState(1);
   const [pendingDecision, setPendingDecision] = useState<{ item: QueueItem; action: ModerationAction } | null>(null);
+  const [passingOn, setPassingOn] = useState<QueueItem | null>(null);
 
   const filters: QueueFilters = {
-    status,
+    status: escalations ? 'all' : status,
     page,
     limit: 10,
+    ...(source && { source }),
+    ...(escalations && { escalation }),
     ...(priority !== ALL && { priority: priority as ReportPriority }),
     ...(targetType !== ALL && { target_type: targetType as ReportTargetType }),
   };
   const queue = useQuery({
     queryKey: ['admin', 'moderation', filters],
     queryFn: () => moderationService.getQueue(filters),
+  });
+
+  const tag = useMutation({
+    mutationFn: ({ item, value }: { item: QueueItem; value: Escalation | null }) =>
+      moderationService.setEscalation(item.report_id, value),
+    onSuccess: (_, { value }) => {
+      toast.success(value ? `Tagged for ${ESCALATIONS[value].label.toLowerCase()}.` : 'Tag removed.');
+      queryClient.invalidateQueries({ queryKey: ['admin'] });
+    },
+    onError: (err) => handleError(err, 'Could not change the tag.'),
+  });
+
+  const passOn = useMutation({
+    mutationFn: ({ item, note }: { item: QueueItem; note: string }) => moderationService.markEscalationSent(item.report_id, note),
+    onSuccess: () => {
+      toast.success('Recorded as passed on.');
+      setPassingOn(null);
+      queryClient.invalidateQueries({ queryKey: ['admin'] });
+    },
+    onError: (err) => handleError(err, 'Could not record it.'),
   });
 
   const decide = useMutation({
@@ -170,22 +225,38 @@ export default function ModerationQueue() {
 
   const changeFilter = (setter: (v: any) => void) => (value: any) => { setter(value); setPage(1); };
   const items = queue.data?.data ?? [];
+  const busyTag = tag.isPending ? tag.variables?.item.report_id : undefined;
+  const pills = escalations
+    ? ESCALATION_FILTERS.map(f => ({ value: f.value as string, label: f.label, active: escalation === f.value, pick: () => changeFilter(setEscalation)(f.value) }))
+    : (['open', 'closed'] as const).map(value => ({
+        value, label: value === 'open' ? 'To review' : 'Decided', active: status === value, pick: () => changeFilter(setStatus)(value),
+      }));
+  const empty = escalations
+    ? { title: 'No escalations here', text: 'Possible side effects and medical advice appear here until they are passed on.' }
+    : status === 'closed'
+      ? { title: 'No decisions yet', text: 'Decided reports will appear here.' }
+      : source === 'auto_filter'
+        ? { title: 'Nothing flagged', text: 'Content the automatic checks flag or hold appears here, most urgent first.' }
+        : source === 'user'
+          ? { title: 'No reports to review', text: 'What members report appears here, most urgent first.' }
+          : { title: 'Nothing to review', text: 'Reported and flagged content will appear here, most urgent first.' };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="inline-flex rounded-full border border-[hsl(var(--border))] p-1" role="tablist" aria-label="Report status">
-          {(['open', 'closed'] as const).map(value => (
+        <div className="inline-flex flex-wrap rounded-full border border-[hsl(var(--border))] p-1" role="tablist"
+          aria-label={escalations ? 'Escalation' : 'Report status'}>
+          {pills.map(p => (
             <button
-              key={value}
+              key={p.value}
               role="tab"
-              aria-selected={status === value}
-              onClick={() => changeFilter(setStatus)(value)}
+              aria-selected={p.active}
+              onClick={p.pick}
               className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors cursor-pointer ${
-                status === value ? 'bg-primary-color text-white' : 'text-muted-foreground hover:text-foreground'
+                p.active ? 'bg-primary-color text-white' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              {value === 'open' ? 'To review' : 'Decided'}
+              {p.label}
             </button>
           ))}
         </div>
@@ -219,18 +290,18 @@ export default function ModerationQueue() {
       ) : queue.isError ? (
         <EmptyState icon={<AlertTriangle size={22} />} title="Could not load the queue" text="Check your connection and try again." />
       ) : items.length === 0 ? (
-        <EmptyState
-          icon={<ShieldCheck size={22} />}
-          title={status === 'open' ? 'Nothing to review' : 'No decisions yet'}
-          text={status === 'open' ? 'Reported and flagged content will appear here, most urgent first.' : 'Decided reports will appear here.'}
-        />
+        <EmptyState icon={<ShieldCheck size={22} />} title={empty.title} text={empty.text} />
       ) : (
         <div className="space-y-4">
           {items.map(item => (
             <ReportCard
               key={item.report_id}
               item={item}
+              isAdmin={isAdmin}
+              tagging={busyTag === item.report_id}
               onDecide={(action) => setPendingDecision({ item, action })}
+              onTag={(value) => tag.mutate({ item, value })}
+              onPassOn={() => setPassingOn(item)}
             />
           ))}
           <Pager page={page} pages={queue.data?.meta.pages ?? 1} onChange={setPage} />
@@ -243,11 +314,24 @@ export default function ModerationQueue() {
         onCancel={() => setPendingDecision(null)}
         onConfirm={(values) => pendingDecision && decide.mutate({ item: pendingDecision.item, action: pendingDecision.action, ...values })}
       />
+      <DecisionDialog
+        config={passingOn ? PASSED_ON : null}
+        pending={passOn.isPending}
+        onCancel={() => setPassingOn(null)}
+        onConfirm={({ reason }) => passingOn && passOn.mutate({ item: passingOn, note: reason })}
+      />
     </div>
   );
 }
 
-function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: ModerationAction) => void }) {
+function ReportCard({ item, isAdmin, tagging, onDecide, onTag, onPassOn }: {
+  item: QueueItem;
+  isAdmin: boolean;
+  tagging: boolean;
+  onDecide: (action: ModerationAction) => void;
+  onTag: (value: Escalation | null) => void;
+  onPassOn: () => void;
+}) {
   const isOpen = ['pending', 'under_review'].includes(item.status);
   const content = item.current_content ?? item.reported_content;
   const editedSinceReport = !!item.reported_content && !!item.current_content && item.reported_content !== item.current_content;
@@ -256,7 +340,8 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
   const link = item.post_id && item.community_id ? `/community/${item.community_id}/posts/${item.post_id}` : item.target_link;
   const title = item.post_title ?? item.target_title;
   const typeName = REPORT_TARGET_NAMES[item.target_type] ?? item.target_type;
-  const authorIsAdmin = item.author_role === 'admin';
+  // Nobody acts on an admin's account here, and only admins act on Security staff's
+  const canActOnAuthor = !!item.author_id && item.author_role !== 'admin' && (isAdmin || item.author_role !== 'security');
 
   return (
     <Card className={`p-5 space-y-4 ${item.priority === 'critical' && isOpen ? 'border-red-400/60' : ''}`}>
@@ -271,6 +356,7 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
             ? <><Bot size={14} /> Automatic filter</>
             : <><Flag size={14} /> Reported by {item.reporter_name || 'a member'}</>}
         </span>
+        {!isOpen && <ToneBadge tone="gray">Decided</ToneBadge>}
         {item.open_reports_on_target > 1 && (
           <ToneBadge tone="amber">{item.open_reports_on_target} open reports</ToneBadge>
         )}
@@ -336,6 +422,8 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
         </div>
       )}
 
+      <EscalationRow item={item} busy={tagging} onTag={onTag} onPassOn={onPassOn} />
+
       {isOpen ? (
         <div className="flex flex-wrap gap-2 pt-1">
           <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onDecide('approve_content')}>
@@ -355,7 +443,7 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
               <CheckCheck size={14} /> Resolve
             </Button>
           )}
-          {!authorIsAdmin && item.author_id && (
+          {canActOnAuthor && (
             <>
               <span className="w-px bg-[hsl(var(--border))] mx-1" aria-hidden />
               <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onDecide('warn_user')}>
@@ -364,9 +452,11 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
               <Button size="sm" variant="outline" className="gap-1.5 text-destructive" onClick={() => onDecide('suspend_user')}>
                 <UserX size={14} /> Suspend
               </Button>
-              <Button size="sm" variant="outline" className="gap-1.5 text-destructive" onClick={() => onDecide('ban_user')}>
-                <Ban size={14} /> Ban
-              </Button>
+              {isAdmin && (
+                <Button size="sm" variant="outline" className="gap-1.5 text-destructive" onClick={() => onDecide('ban_user')}>
+                  <Ban size={14} /> Ban
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -379,5 +469,60 @@ function ReportCard({ item, onDecide }: { item: QueueItem; onDecide: (action: Mo
         </p>
       )}
     </Card>
+  );
+}
+
+/** The pharmacovigilance or legal tag of a report, and whether the VOCHE Team passed it on. */
+function EscalationRow({ item, busy, onTag, onPassOn }: {
+  item: QueueItem; busy: boolean; onTag: (value: Escalation | null) => void; onPassOn: () => void;
+}) {
+  const current = item.escalation ? ESCALATIONS[item.escalation] : null;
+
+  if (current && item.escalation_sent_at) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm rounded-xl border border-[hsl(var(--border))] px-4 py-3">
+        <ToneBadge tone={current.tone}>{item.escalation === 'pharmacovigilance' ? <Pill size={12} /> : <Scale size={12} />} {current.label}</ToneBadge>
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <Send size={14} className="text-green-600" />
+          Passed on{item.escalation_sent_by_name && <> by <span className="font-medium text-foreground">{item.escalation_sent_by_name}</span></>}
+          {' '}on {formatDate(item.escalation_sent_at)}
+          {item.escalation_note && <>: <span className="text-foreground">{item.escalation_note}</span></>}
+        </span>
+      </div>
+    );
+  }
+
+  if (current) {
+    const other: Escalation = item.escalation === 'pharmacovigilance' ? 'legal' : 'pharmacovigilance';
+    return (
+      <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-4 py-3 ${
+        item.escalation === 'pharmacovigilance' ? 'border-amber-400/60 bg-amber-500/5' : 'border-blue-400/50 bg-blue-500/5'}`}>
+        <ToneBadge tone={current.tone}>{item.escalation === 'pharmacovigilance' ? <Pill size={12} /> : <Scale size={12} />} {current.label}</ToneBadge>
+        <span className="text-sm text-muted-foreground">This may be {current.what}. Pass it on, then record it here.</span>
+        <div className="flex flex-wrap gap-2 ml-auto">
+          <Button size="sm" className="gap-1.5" onClick={onPassOn} disabled={busy}>
+            <Send size={14} /> Mark as passed on
+          </Button>
+          <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => onTag(other)} disabled={busy}>
+            <Tag size={14} /> Change to {ESCALATIONS[other].label.toLowerCase()}
+          </Button>
+          <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => onTag(null)} disabled={busy}>
+            <X size={14} /> Remove tag
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted-foreground">Escalation:</span>
+      <Button size="sm" variant="ghost" className="h-8 gap-1.5" onClick={() => onTag('pharmacovigilance')} disabled={busy}>
+        <Pill size={14} /> Possible side effect
+      </Button>
+      <Button size="sm" variant="ghost" className="h-8 gap-1.5" onClick={() => onTag('legal')} disabled={busy}>
+        <Scale size={14} /> Possible medical advice
+      </Button>
+    </div>
   );
 }

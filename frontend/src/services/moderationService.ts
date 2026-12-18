@@ -13,6 +13,21 @@ export type ModerationAction =
 
 export type ReportPriority = 'normal' | 'high' | 'critical';
 
+/** pharmacovigilance: a possible side effect. legal: possible medical advice. */
+export type Escalation = 'pharmacovigilance' | 'legal';
+
+/** Either tag, or tagged and not passed on yet */
+export type EscalationFilter = Escalation | 'any' | 'waiting';
+
+export interface EscalationState {
+  report_id: string;
+  escalation?: Escalation | null;
+  escalation_sent_at?: string | null;
+  escalation_sent_by?: string | null;
+  escalation_sent_by_name?: string | null;
+  escalation_note?: string | null;
+}
+
 export interface ReportPayload {
   target_type: ReportTargetType;
   target_id: string;
@@ -47,6 +62,10 @@ export interface QueueItem {
   resolved_at?: string | null;
   action_taken?: string | null;
   resolution_notes?: string | null;
+  escalation?: Escalation | null;
+  escalation_sent_at?: string | null;
+  escalation_sent_by_name?: string | null;
+  escalation_note?: string | null;
   reporter_name?: string | null;
   moderator_name?: string | null;
   reported_content?: string | null;
@@ -74,9 +93,12 @@ export interface QueuePage {
 }
 
 export interface QueueFilters {
-  status?: 'open' | 'closed';
+  status?: 'open' | 'closed' | 'all';
   priority?: ReportPriority;
   target_type?: ReportTargetType;
+  /** user: reports from members. auto_filter: flagged by the automatic checks. */
+  source?: 'user' | 'auto_filter';
+  escalation?: EscalationFilter;
   page?: number;
   limit?: number;
 }
@@ -94,7 +116,7 @@ export const moderationService = {
     await apiClient.post(MODERATION.REPORT, payload);
   },
 
-  /** Reports to review, most urgent first (admins only). */
+  /** Reports to review, most urgent first (the VOCHE Team). */
   getQueue: async (filters: QueueFilters = {}): Promise<QueuePage> => {
     const response = await apiClient.get(MODERATION.QUEUE, { params: filters });
     return response.data;
@@ -104,6 +126,18 @@ export const moderationService = {
   decide: async (reportId: string, body: DecideRequest) => {
     const response = await apiClient.post(MODERATION.DECIDE(reportId), body);
     return response.data;
+  },
+
+  /** Tag a report for pharmacovigilance or legal, change the tag, or remove it with null. */
+  setEscalation: async (reportId: string, escalation: Escalation | null, note?: string): Promise<EscalationState> => {
+    const response = await apiClient.post(MODERATION.ESCALATION(reportId), { escalation, ...(note && { note }) });
+    return response.data.data;
+  },
+
+  /** Record who a tagged report was passed on to, or its reference. Can't be undone. */
+  markEscalationSent: async (reportId: string, note: string): Promise<EscalationState> => {
+    const response = await apiClient.post(MODERATION.ESCALATION_SENT(reportId), { note });
+    return response.data.data;
   },
 };
 

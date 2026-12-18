@@ -58,6 +58,7 @@ class ModerationActionType(str, Enum):
 class QueueStatus(str, Enum):
     open = "open"           # pending and under review
     closed = "closed"       # actioned and dismissed (and the old reviewed/resolved)
+    all = "all"             # open and closed: escalations are passed on whatever the decision
     pending = "pending"
     under_review = "under_review"
     actioned = "actioned"

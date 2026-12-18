@@ -424,6 +424,8 @@ class ModerationModel(DBModel):
             statuses = list(OPEN_REPORT_STATUSES)
         elif status == "closed":
             statuses = list(CLOSED_REPORT_STATUSES)
+        elif status == "all":
+            statuses = list(OPEN_REPORT_STATUSES) + list(CLOSED_REPORT_STATUSES)
         else:
             statuses = [status]
 
@@ -452,7 +454,7 @@ class ModerationModel(DBModel):
         # Open reports: most urgent first, then oldest first. Closed reports: latest decision first.
         order = (
             "CASE cr.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, cr.created_at ASC"
-            if status == "open"
+            if status in ("open", "all")
             else "cr.resolved_at DESC NULLS LAST, cr.created_at DESC"
         )
         params.extend([limit, (page - 1) * limit])

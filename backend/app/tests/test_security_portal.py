@@ -425,3 +425,14 @@ async def test_announcements_are_recorded(client, team):
     row = await sql("SELECT action, metadata FROM audit_logs WHERE user_id = $1", team["admin"]["id"], fetch="fetchrow")
     assert row["action"] == "system.announcement_sent"
     assert '"scope": "global"' in row["metadata"]
+
+
+async def test_the_escalations_view_lists_tagged_reports_whatever_the_decision(client, team):
+    community_id = await make_community()
+    post = await make_post(client, community_id, team["patient"])
+    side = await report(client, team["other"], "post", post["post_id"], "side_effect")
+    await decide(client, team["security"], side["report_id"], action="approve_content", reason="Nothing to hide")
+
+    assert await queue(client, team["security"], escalation="waiting") == []  # open reports only
+    [item] = await queue(client, team["security"], escalation="waiting", status="all")
+    assert item["report_id"] == side["report_id"] and item["status"] == "dismissed"

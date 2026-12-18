@@ -63,7 +63,11 @@ async def admin_overview(conn) -> Dict[str, Any]:
             (SELECT COUNT(*) FROM content_reports
               WHERE status = ANY($1::text[]) AND source = 'auto_filter') AS open_flags,
             (SELECT COUNT(*) FROM content_reports
+              WHERE status = ANY($1::text[]) AND source = 'auto_filter' AND priority = 'critical') AS critical_flags,
+            (SELECT COUNT(*) FROM content_reports
               WHERE status = ANY($1::text[]) AND source = 'user') AS open_member_reports,
+            (SELECT COUNT(*) FROM content_reports
+              WHERE status = ANY($1::text[]) AND source = 'user' AND priority = 'critical') AS critical_member_reports,
             (SELECT COUNT(*) FROM content_reports
               WHERE escalation IS NOT NULL AND escalation_sent_at IS NULL) AS escalations_waiting,
             (SELECT COUNT(*) FROM verifications

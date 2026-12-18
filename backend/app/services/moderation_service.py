@@ -549,7 +549,7 @@ async def alert_team_if_escalated(conn, report: Optional[Dict[str, Any]]) -> Non
         await NotificationService(conn).notify_admins(NotificationType.MODERATION_ACTION, {
             "title": "Possible side effect to pass on",
             "message": "Content may describe a side effect. Please review it and pass it on for pharmacovigilance.",
-            "link": "/admin?tab=reports",
+            "link": "/admin?tab=reports&view=escalations",
         }, include_security=True)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Could not alert the team about a pharmacovigilance report: {e}")

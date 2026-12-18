@@ -1,40 +1,45 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { BadgeCheck, BookOpen, Handshake, Loader2, ServerCog, ShieldAlert } from 'lucide-react';
+import { BadgeCheck, Flag, Handshake, History, Loader2, ShieldAlert } from 'lucide-react';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { adminService } from '../../services/adminService';
-import ApprovalsQueue from './ApprovalsQueue';
-import ModerationQueue from './ModerationQueue';
+import AuditPanel from './AuditPanel';
+import ModerationPanel from './ModerationPanel';
+import ReportsPanel from './ReportsPanel';
 import RequestsPanel from './RequestsPanel';
-import SystemPanel from './SystemPanel';
 import VerificationQueue from './VerificationQueue';
 
-type TabId = 'moderation' | 'verifications' | 'requests' | 'approvals' | 'system';
+type TabId = 'moderation' | 'requests' | 'verifications' | 'reports' | 'audit';
 
 const TABS: { id: TabId; label: string; icon: ReactNode }[] = [
   { id: 'moderation', label: 'Moderation queue', icon: <ShieldAlert size={16} /> },
+  { id: 'requests', label: 'Request & fair-pay approvals', icon: <Handshake size={16} /> },
   { id: 'verifications', label: 'Verifications', icon: <BadgeCheck size={16} /> },
-  { id: 'requests', label: 'Requests', icon: <Handshake size={16} /> },
-  { id: 'approvals', label: 'Resources & events', icon: <BookOpen size={16} /> },
-  { id: 'system', label: 'System & audit log', icon: <ServerCog size={16} /> },
+  { id: 'reports', label: 'Reports', icon: <Flag size={16} /> },
+  { id: 'audit', label: 'Audit logs', icon: <History size={16} /> },
 ];
 
-/** The admin portal at /admin: moderation, verifications, the Requests' Security check, approvals, and system
- * health with the audit log. Security staff see the verifications and the Requests. */
+// Links from before the portal had five tabs
+const OLD_TABS: Record<string, { tab: TabId; view?: string }> = {
+  licences: { tab: 'verifications' },
+  approvals: { tab: 'moderation', view: 'approvals' },
+  system: { tab: 'audit' },
+};
+
+/** The VOCHE Team / Security portal at /admin, for Security staff and admins. Admins can also ban accounts and
+ * export the audit log. */
 export default function AdminDashboard() {
   const { user, isAuthenticated, isLoading } = useAuthContext();
   const [params, setParams] = useSearchParams();
   const isAdmin = user?.platform_role === 'admin';
-  const isSecurity = isAdmin || user?.platform_role === 'security';
-  const SECURITY_TABS: TabId[] = ['verifications', 'requests'];
-  const tabs = isAdmin ? TABS : TABS.filter(t => SECURITY_TABS.includes(t.id));
+  const isTeam = isAdmin || user?.platform_role === 'security';
 
   const overview = useQuery({
     queryKey: ['admin', 'overview'],
     queryFn: adminService.getOverview,
-    enabled: isAdmin,
+    enabled: isTeam,
     refetchInterval: 60_000,
   });
 
@@ -46,35 +51,40 @@ export default function AdminDashboard() {
     );
   }
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (!isSecurity) return <Navigate to="/403" replace />;
+  if (!isTeam) return <Navigate to="/403" replace />;
 
-  // Old links said tab=licences
-  const requested = (params.get('tab') === 'licences' ? 'verifications' : params.get('tab')) as TabId | null;
-  const tab: TabId = tabs.some(t => t.id === requested) ? requested! : tabs[0].id;
+  const asked = params.get('tab');
+  const old = asked ? OLD_TABS[asked] : undefined;
+  if (old) {
+    return <Navigate to={`/admin?tab=${old.tab}${old.view ? `&view=${old.view}` : ''}`} replace />;
+  }
+  const tab: TabId = TABS.some(t => t.id === asked) ? (asked as TabId) : 'moderation';
   const queues = overview.data?.queues;
   const counts: Partial<Record<TabId, number>> = queues ? {
-    moderation: queues.open_reports,
-    verifications: queues.pending_verifications,
+    moderation: queues.open_flags + queues.pending_resources + queues.pending_events,
     requests: queues.pending_requests,
-    approvals: queues.pending_resources + queues.pending_events,
+    verifications: queues.pending_verifications,
+    reports: queues.open_member_reports,
   } : {};
-  const waiting = (counts.moderation ?? 0) + (counts.verifications ?? 0) + (counts.requests ?? 0) + (counts.approvals ?? 0);
+  const urgent: Partial<Record<TabId, number>> = queues ? {
+    moderation: queues.critical_flags,
+    reports: queues.critical_member_reports,
+  } : {};
+  const waiting = Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0);
 
   return (
     <div className="container mx-auto p-4 md:p-8 max-w-6xl animate-in fade-in duration-500">
       <PageHeader
-        title={isAdmin ? 'Admin portal' : 'VOCHE Team / Security'}
-        description={isAdmin
-          ? 'Review reported content, verifications, Requests and what members submit, and keep an eye on the platform.'
-          : 'Check verifications and the Requests that need the Security check, and see what the marketplace is asked for.'}
+        title="VOCHE Team / Security"
+        description="Review flagged and reported content, Requests that need the Security check, verifications and what members submit, and keep the audit trail."
         badgeText={queues ? (waiting ? `${waiting} waiting for review` : 'All caught up') : isAdmin ? 'Administrator' : 'Security'}
       />
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin sections">
-        {tabs.map(t => {
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="VOCHE Team sections">
+        {TABS.map(t => {
           const active = tab === t.id;
           const count = counts[t.id];
-          const urgent = t.id === 'moderation' && !!queues?.critical_reports;
+          const critical = urgent[t.id] ?? 0;
           return (
             <button
               key={t.id}
@@ -92,9 +102,9 @@ export default function AdminDashboard() {
               {!!count && (
                 <span
                   className={`min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-bold flex items-center justify-center ${
-                    urgent ? 'bg-red-600 text-white' : active ? 'bg-white/25 text-white' : 'bg-primary-color/15 text-primary-color'
+                    critical ? 'bg-red-600 text-white' : active ? 'bg-white/25 text-white' : 'bg-primary-color/15 text-primary-color'
                   }`}
-                  title={urgent ? `${queues!.critical_reports} urgent` : undefined}
+                  title={critical ? `${critical} urgent` : undefined}
                 >
                   {count}
                 </span>
@@ -105,11 +115,19 @@ export default function AdminDashboard() {
       </div>
 
       <div className="mt-6" role="tabpanel">
-        {tab === 'moderation' && <ModerationQueue />}
-        {tab === 'verifications' && <VerificationQueue />}
+        {tab === 'moderation' && (
+          <ModerationPanel
+            flags={queues?.open_flags}
+            resourceCount={queues?.pending_resources}
+            eventCount={queues?.pending_events}
+          />
+        )}
         {tab === 'requests' && <RequestsPanel waiting={queues?.pending_requests} />}
-        {tab === 'approvals' && <ApprovalsQueue resourceCount={queues?.pending_resources} eventCount={queues?.pending_events} />}
-        {tab === 'system' && <SystemPanel overview={overview.data} loading={overview.isLoading} />}
+        {tab === 'verifications' && <VerificationQueue />}
+        {tab === 'reports' && (
+          <ReportsPanel memberReports={queues?.open_member_reports} escalationsWaiting={queues?.escalations_waiting} />
+        )}
+        {tab === 'audit' && <AuditPanel overview={overview.data} loading={overview.isLoading} isAdmin={isAdmin} />}
       </div>
     </div>
   );
