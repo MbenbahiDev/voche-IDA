@@ -40,7 +40,9 @@ export default function AdminDashboard() {
     queryKey: ['admin', 'overview'],
     queryFn: adminService.getOverview,
     enabled: isTeam,
-    refetchInterval: 60_000,
+    // The counts also refresh after every decision and when coming back to this tab
+    refetchInterval: 10 * 60_000,
+    refetchOnWindowFocus: 'always',
   });
 
   if (isLoading) {

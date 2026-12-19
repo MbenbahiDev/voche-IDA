@@ -55,8 +55,9 @@ class TestHealthCheck:
 
     async def test_health_check_db_connected(self, client: AsyncClient):
         """Health check should report connected DB."""
-        resp = await client.get(f"{BASE}/health")
+        resp = await client.get(f"{BASE}/health", params={"database": "true"})
         assert resp.status_code == 200
+        assert resp.json()["status"] == "healthy"
         assert resp.json()["database"] == "connected"
 
 

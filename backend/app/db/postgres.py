@@ -21,6 +21,9 @@ class PostgresDB:
             min_size=5,
             max_size=20,
             command_timeout=60,
+            # Close unused connections after a minute. Neon puts the database to sleep after 5 quiet
+            # minutes and drops its connections; by then we hold none, so nobody is handed a dead one.
+            max_inactive_connection_lifetime=60,
         )
 
     @classmethod

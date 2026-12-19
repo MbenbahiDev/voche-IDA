@@ -139,7 +139,9 @@ async def survey_reminders():
 # Singleton Cron Manager instance
 cron_manager = CronManager()
 
-# Register cron tasks here
+# Register cron tasks here. Not more often than hourly: every run wakes the database for at least
+# 5 minutes, and the free plan allows 100 compute hours a month. The jobs start together, so the
+# hourly ones share one wake-up.
 cron_manager.add_job("purge_deleted_accounts", purge_deleted_accounts, interval_seconds=3600)
 cron_manager.add_job("lift_expired_suspensions", lift_expired_suspensions, interval_seconds=3600)
 
@@ -161,7 +163,7 @@ async def close_expired_requests():
             logger.info(f"Cron [close_expired_requests]: closed {closed} Request(s) past their deadline")
 
 
-cron_manager.add_job("close_expired_requests", close_expired_requests, interval_seconds=900)
+cron_manager.add_job("close_expired_requests", close_expired_requests, interval_seconds=3600)
 
 
 async def message_digests():
@@ -177,4 +179,4 @@ async def message_digests():
             logger.info(f"Cron [message_digests]: emailed {sent} member(s) about unread messages")
 
 
-cron_manager.add_job("message_digests", message_digests, interval_seconds=900)
+cron_manager.add_job("message_digests", message_digests, interval_seconds=3600)

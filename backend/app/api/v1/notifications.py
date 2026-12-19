@@ -137,6 +137,11 @@ async def _first_message_token(websocket: WebSocket) -> Optional[str]:
 
 
 async def _socket_user(token: str) -> Optional[dict]:
+    # An expired or invalid token is refused without the database: a forgotten tab may retry all night
+    try:
+        decode_jwt(token)
+    except Exception:  # noqa: BLE001
+        return None
     # Borrow a database connection only for the login check, not for the life of the socket
     async with PostgresDB.get_pool().acquire() as conn:
         return await user_for_token(token, conn)

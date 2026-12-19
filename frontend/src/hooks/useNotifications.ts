@@ -15,6 +15,10 @@ const PING_INTERVAL_MS = 25_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 // Close codes sent by the server (see backend/app/api/v1/notifications.py)
 const LOGIN_REFUSED = new Set([4401, 4403]);
+const TOO_MANY_TABS = 4429;
+/** A sign-in refused this many times in a row is not tried again: only a new sign-in can help. */
+const MAX_REFUSALS = 3;
+const TOO_MANY_TABS_DELAY_MS = 10 * 60_000;
 
 const cookies = new Cookies();
 
@@ -85,6 +89,8 @@ export function useLiveNotifications() {
     let retries = 0;
     let retryTimer: number | undefined;
     let pingTimer: number | undefined;
+    let refusedToken: string | null = null;
+    let refusals = 0;
 
     const receive = (notification: Notification) => {
       queryClient.setQueryData<NotificationPage>(NOTIFICATIONS_KEY, page => {
@@ -115,9 +121,9 @@ export function useLiveNotifications() {
       });
     };
 
-    const scheduleReconnect = () => {
+    const scheduleReconnect = (atLeast = 0) => {
       if (stopped) return;
-      const delay = Math.min(MAX_RETRY_DELAY_MS, 1000 * 2 ** retries) * (0.75 + Math.random() * 0.5);
+      const delay = Math.max(atLeast, Math.min(MAX_RETRY_DELAY_MS, 1000 * 2 ** retries) * (0.75 + Math.random() * 0.5));
       retries += 1;
       window.clearTimeout(retryTimer);
       retryTimer = window.setTimeout(connect, delay);
@@ -126,8 +132,9 @@ export function useLiveNotifications() {
     function connect() {
       if (stopped || socket) return;
       const token = cookies.get('voche_token');
-      if (!token) {
-        // Logged out in another tab, or the session ended: check again later
+      if (!token || (token === refusedToken && refusals >= MAX_REFUSALS)) {
+        // Logged out in another tab, or the session ended: look for a new sign-in later, without calling the
+        // server. A forgotten tab would otherwise keep it, and the database, awake all night.
         retries = Math.max(retries, 5);
         scheduleReconnect();
         return;
@@ -151,9 +158,11 @@ export function useLiveNotifications() {
         }
         if (message.type === 'ready') {
           retries = 0;
+          refusals = 0;
           setLiveConnected(true);
           // Catch up on anything sent while the connection was down
           queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });
+          queryClient.invalidateQueries({ queryKey: ['messaging'] });
           window.clearInterval(pingTimer);
           pingTimer = window.setInterval(() => {
             if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
@@ -181,8 +190,12 @@ export function useLiveNotifications() {
         if (socket === ws) socket = null;
         setLiveConnected(false);
         // Login refused or expired: retry slowly, the 10-second refresh runs meanwhile
-        if (LOGIN_REFUSED.has(event.code)) retries = Math.max(retries, 5);
-        scheduleReconnect();
+        if (LOGIN_REFUSED.has(event.code)) {
+          retries = Math.max(retries, 5);
+          refusals = token === refusedToken ? refusals + 1 : 1;
+          refusedToken = token;
+        }
+        scheduleReconnect(event.code === TOO_MANY_TABS ? TOO_MANY_TABS_DELAY_MS : 0);
       };
     }
 

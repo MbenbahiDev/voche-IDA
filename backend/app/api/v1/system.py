@@ -8,7 +8,7 @@ Endpoints:
   GET    /system/admin/overview — Health, review queues and platform figures (VOCHE Team)
   GET    /system/audit-logs  — The audit log, most recent first, with filters (VOCHE Team)
   GET    /system/audit-logs/export — The filtered audit log as CSV (admins); the export is logged
-  GET    /health             — Health check (public, registered at root level)
+  GET    /health             — Health check (public, registered at root level); ?database=true checks the database too
 """
 import logging
 from datetime import date, datetime, timezone
@@ -23,7 +23,7 @@ from app.api.middleware.admin_middleware import admin_required, team_required
 from app.api.middleware.auth_middleware import auth_middleware, auth_middleware_optional
 from app.services.admin_service import admin_overview, export_audit_logs, list_audit_logs
 from app.services.audit_service import AuditService
-from app.services.system_service import SystemService
+from app.services.system_service import SystemService, database_answers
 from app.schemas.system import FeedbackRequest
 from app.db.redis import get_redis_client
 
@@ -315,11 +315,11 @@ async def export_audit_log(
 
 @health_router.get("/health", tags=["Health"])
 async def health_check(
-    conn=Depends(get_connection),
+    database: bool = Query(False, description="Also check that the database answers"),
 ):
     """
-    Public health check endpoint.
-    Returns API status, version, and database connectivity.
+    Says the backend is running. The host calls this every few seconds, so it must not use the database
+    (not even a connection from the pool): the database only sleeps after 5 quiet minutes, and the free
+    plan counts the hours it is awake. Add ?database=true to check the database as well.
     """
-    service = SystemService(conn)
-    return await service.health_check()
+    return SystemService.health(await database_answers() if database else None)
