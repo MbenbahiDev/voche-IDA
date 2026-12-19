@@ -14,6 +14,11 @@ from app.schemas.organization import (
     OrganizationMemberResponse,
 )
 
+# Anyone can open these member lists, so they leave out people who turned off "Show my organisations".
+# The admins' list (get_organization_requests, get_working_group_requests) always has everyone.
+_LISTED = "NOT EXISTS (SELECT 1 FROM user_profiles up WHERE up.user_id = u.id AND NOT up.show_organization)"
+
+
 class OrganizationModel(DBModel):
     async def list_organizations(
         self,
@@ -83,12 +88,12 @@ class OrganizationModel(DBModel):
         
         org_dict = dict(row)
         
-        # Get members (approved only)
-        members_query = """
-            SELECT om.id, om.user_id, om.role, om.status, om.joined_at, u.display_name as user_name, u.email as user_email
+        # Get members (approved, and not hidden by their privacy settings)
+        members_query = f"""
+            SELECT om.id, om.user_id, om.role, om.status, om.joined_at, u.display_name as user_name
             FROM organization_members om
             JOIN users u ON om.user_id = u.id
-            WHERE om.org_id = $1 AND om.status = 'approved'
+            WHERE om.org_id = $1 AND om.status = 'approved' AND {_LISTED}
         """
         members_rows = await self.conn.fetch(members_query, org_id)
         org_dict["members"] = [dict(m) for m in members_rows]
@@ -225,12 +230,12 @@ class OrganizationModel(DBModel):
         
         group_dict = dict(row)
         
-        # Get members (approved only)
-        members_query = """
-            SELECT wgm.id, wgm.user_id, wgm.role, wgm.status, wgm.joined_at, u.display_name as user_name, u.email as user_email
+        # Get members (approved, and not hidden by their privacy settings)
+        members_query = f"""
+            SELECT wgm.id, wgm.user_id, wgm.role, wgm.status, wgm.joined_at, u.display_name as user_name
             FROM working_group_members wgm
             JOIN users u ON wgm.user_id = u.id
-            WHERE wgm.group_id = $1 AND wgm.status = 'approved'
+            WHERE wgm.group_id = $1 AND wgm.status = 'approved' AND {_LISTED}
         """
         members_rows = await self.conn.fetch(members_query, group_id)
         group_dict["members"] = [dict(m) for m in members_rows]

@@ -110,6 +110,7 @@
 | 📧 `email_alerts`       | `BOOLEAN`         | `DEFAULT TRUE`    | Email notification preference             |
 | 📱 `push_notifications` | `BOOLEAN`         | `DEFAULT FALSE`   | Push notification preference              |
 | 🔒 `show_saved_trials`  | `BOOLEAN`         | `DEFAULT FALSE`   | Privacy: show saved trials publicly       |
+| 🔒 `show_organization`  | `BOOLEAN`         | `NOT NULL, DEFAULT TRUE` | Privacy: listed as a member of their organisations and working groups |
 | 📅 `created_at`         | `TIMESTAMP`       | `DEFAULT NOW()`   | Profile creation timestamp                |
 | 🔄 `updated_at`         | `TIMESTAMP`       | `DEFAULT NOW()`   | Last update timestamp                     |
 

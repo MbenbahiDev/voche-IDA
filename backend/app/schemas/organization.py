@@ -35,14 +35,17 @@ class OrganizationListResponse(BaseModel):
     data: List[OrganizationResponse]
     meta: dict
 
-class OrganizationMemberResponse(BaseModel):
+class PublicMemberResponse(BaseModel):
+    """A member as anyone can see them, signed in or not: never an email address."""
     id: UUID
     user_id: UUID
     role: str
     status: str
     joined_at: datetime
-    # Optionally included user details
     user_name: Optional[str] = None
+
+class OrganizationMemberResponse(PublicMemberResponse):
+    """For the admins who decide on requests to join."""
     user_email: Optional[str] = None
 
 class OrganizationMemberListResponse(BaseModel):
@@ -70,11 +73,11 @@ class WorkingGroupListResponse(BaseModel):
 # --- Organization Details ---
 
 class OrganizationDetailResponse(OrganizationResponse):
-    members: Optional[List[OrganizationMemberResponse]] = []
+    members: Optional[List[PublicMemberResponse]] = []
     working_groups: Optional[List[WorkingGroupResponse]] = []
 
 class WorkingGroupDetailResponse(WorkingGroupResponse):
-    members: Optional[List[OrganizationMemberResponse]] = []
+    members: Optional[List[PublicMemberResponse]] = []
 
 # --- Join Responses ---
 

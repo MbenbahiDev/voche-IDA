@@ -1,3 +1,4 @@
+import logging
 from typing import Optional
 from uuid import UUID
 
@@ -18,6 +19,8 @@ from app.schemas.organization import (
     OrganizationMemberListResponse,
     WorkingGroupDetailResponse
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/organizations", tags=["Organizations"])
 
@@ -131,13 +134,12 @@ async def decide_org_join(
                 user_id=str(user_id),
                 notif_type=NotificationType.ORG_REQUEST_UPDATE,
                 data={
-                    "org_name": org["name"] if org else "the organization",
-                    "org_id": str(org_id),
-                    "status": "approved" if request.action == "accept" else "refused"
+                    "org_name": org["org_name"] if org else "the organization",
+                    "status": "approved" if result["status"] == "approved" else "refused"
                 }
             )
-        except:
-            pass
+        except Exception:
+            logger.exception("Could not tell a member about their request to join an organisation")
             
         return result
     except ValueError as e:
@@ -230,12 +232,11 @@ async def decide_group_join(
                  notif_type=NotificationType.ORG_REQUEST_UPDATE,
                  data={
                      "org_name": group["name"] if group else "the working group",
-                     "org_id": str(group_id),
-                     "status": "approved" if request.action == "accept" else "refused"
+                     "status": "approved" if result["status"] == "approved" else "refused"
                  }
              )
-        except:
-             pass
+        except Exception:
+            logger.exception("Could not tell a member about their request to join a working group")
              
         return result
     except ValueError as e:

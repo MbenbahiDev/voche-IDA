@@ -93,6 +93,8 @@ export interface User {
   is_active: boolean;
   profile_completed: boolean;
   profile_visibility: ProfileVisibility;
+  /** Listed as a member of their organisations and working groups */
+  show_organization: boolean;
   notification_enabled: boolean;
   email_alerts: boolean;
   push_notifications: boolean;
@@ -126,6 +128,7 @@ export interface UserProfile {
   location?: string;
   profile_visibility: ProfileVisibility;
   show_saved_trials: boolean;
+  show_organization: boolean;
   notification_enabled: boolean;
   email_alerts: boolean;
   push_notifications: boolean;

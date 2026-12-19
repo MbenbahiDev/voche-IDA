@@ -21,6 +21,7 @@ class UserProfileUpdate(BaseModel):
     interests: Optional[Union[List[str], Dict[str, Any]]] = None
     location: Optional[str] = None
     profile_visibility: Optional[str] = None
+    show_organization: bool = True  # only saved when sent; null is refused
     notification_enabled: Optional[bool] = None
     email_alerts: Optional[bool] = None
     push_notifications: Optional[bool] = None
@@ -58,6 +59,7 @@ class UserDetailsResponse(BaseModel):
     interests: Optional[Union[List[str], Dict[str, Any]]] = []
     location: Optional[str] = None
     profile_visibility: Optional[str] = "public"
+    show_organization: bool = True  # listed as a member of their organisations and working groups
     notification_enabled: bool = True
     email_alerts: bool = True
     push_notifications: bool = False

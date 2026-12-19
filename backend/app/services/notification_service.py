@@ -264,7 +264,7 @@ class NotificationService:
             NotificationType.ORG_REQUEST_UPDATE: {
                 "title": "Organization Request Update",
                 "message": f"Your request to join {data.get('org_name')} has been {data.get('status', 'updated')}.",
-                "link": f"/organizations/{data.get('org_id')}",
+                "link": None,  # the website has no page for an organisation
             },
 
             # Resources

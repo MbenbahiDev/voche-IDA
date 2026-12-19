@@ -243,6 +243,7 @@ CREATE TABLE user_profiles (
     -- Privacy Settings
     profile_visibility VARCHAR(50) DEFAULT 'public', -- public, community_only, private
     show_saved_trials BOOLEAN DEFAULT FALSE,
+    show_organization BOOLEAN NOT NULL DEFAULT TRUE, -- listed as a member of their organisations and working groups
     
     -- Notification Preferences
     notification_enabled BOOLEAN DEFAULT TRUE,

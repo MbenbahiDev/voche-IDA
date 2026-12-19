@@ -28,6 +28,7 @@ class ProfileModel(DBModel):
                     SELECT 1 FROM organization_members m WHERE m.user_id = u.id AND m.status = 'approved'
                 ) AS is_org_member,
                 up.bio, up.interests, up.location, up.profile_visibility,
+                COALESCE(up.show_organization, TRUE) AS show_organization,
                 up.notification_enabled, up.email_alerts, up.push_notifications
             FROM users u
             LEFT JOIN user_profiles up ON u.id = up.user_id
@@ -75,7 +76,7 @@ class ProfileModel(DBModel):
             "email", "first_name", "last_name", "display_name", "country", "language_preference", "avatar"
         }
         profiles_fields = {
-            "bio", "interests", "location", "profile_visibility", 
+            "bio", "interests", "location", "profile_visibility", "show_organization",
             "notification_enabled", "email_alerts", "push_notifications"
         }
         
