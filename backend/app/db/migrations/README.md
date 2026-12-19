@@ -24,3 +24,4 @@ Each `.sql` file here runs **once** per database, in number order, when the back
 | 009 to 011 | Gideon |
 | 012 to 014 | Philip |
 | 015 | Philip (Security portal) |
+| 016 | Philip (Privacy settings) |

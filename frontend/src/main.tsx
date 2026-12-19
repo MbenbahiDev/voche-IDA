@@ -5,7 +5,6 @@ import { Toaster } from 'sonner'
 import { queryClient } from './lib/reactQuery'
 import { AuthProvider } from './contexts/AuthContext'
 import { ThemeProvider, useTheme } from './contexts/ThemeContext'
-import { SettingsProvider } from './contexts/SettingsContext'
 import './index.css'
 import App from './App.tsx'
 
@@ -27,9 +26,9 @@ function VocheToaster() {
   );
 }
 
-// The old demo data was kept in the browser under this key: clear it
+// The old demo data and settings were kept in the browser under these keys: clear them
 try {
-  localStorage.removeItem('voche_app_state')
+  for (const key of ['voche_app_state', 'voce_privacy', 'voce_notifications']) localStorage.removeItem(key)
 } catch {
   // storage unavailable (private mode): nothing to clear
 }
@@ -39,12 +38,10 @@ createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <ThemeProvider>
-        <SettingsProvider>
-          <AuthProvider>
-            <App />
-            <VocheToaster />
-          </AuthProvider>
-        </SettingsProvider>
+        <AuthProvider>
+          <App />
+          <VocheToaster />
+        </AuthProvider>
       </ThemeProvider>
     </BrowserRouter>
   </QueryClientProvider>
